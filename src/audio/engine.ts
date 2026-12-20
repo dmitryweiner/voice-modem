@@ -1,6 +1,7 @@
 // The audio device of the browser: microphone in, speaker out, both wired to
 // the modem worker through the AudioWorklet. Browser glue: its pure parts
 // are in meter.ts and the worklet, the whole is checked by the smoke.
+import { keepScreenOn } from './awake';
 import { peak, spectrumBars, type Meter } from './meter';
 
 export type AudioErrorKind = 'denied' | 'noDevice' | 'unsupported' | 'failed';
@@ -88,6 +89,8 @@ export const startAudio: StartAudio = async () => {
     // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a MessagePort, not a window
     node.port.postMessage({ port: channel.port1 }, [channel.port1]);
 
+    // A phone whose screen goes dark stops the page: not while the modem listens.
+    const awake = keepScreenOn('wakeLock' in navigator ? navigator.wakeLock : undefined, document);
     const wave = new Float32Array(analyser.fftSize);
     const bins = new Uint8Array(analyser.frequencyBinCount);
     const binHz = context.sampleRate / analyser.fftSize;
@@ -112,7 +115,10 @@ export const startAudio: StartAudio = async () => {
           frames: frameCounts(track),
         };
       },
-      stop: release,
+      stop() {
+        awake();
+        release();
+      },
     };
   } catch (error) {
     release();

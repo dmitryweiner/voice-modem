@@ -111,6 +111,7 @@ push and PR; a push to `main` publishes `dist/` to GitHub Pages.
 | the key of a password            | ~0.1 s, native and as WASM                         |
 | receiver, searching in noise     | 131× real time native; 95× as WASM at 48 kHz       |
 | receiver, amid modem tones       | 36× real time native (a frame with a missed start) |
+| receiver, a recording of a room  | 107× as WASM in Chrome; 57× on an Android phone    |
 
 ## Finding out why something fails on a real channel
 
@@ -183,8 +184,10 @@ the worker with WASM, audio) → a step in `scripts/smoke.mjs`.
   core's lines of every frame and what became of texts and files, with the
   time of day; lengths and sizes, never words or names.
 - `src/audio/` — `engine.ts` (AudioContext, microphone, wiring, what the
-  browser made of them; browser glue), `modem-io.worklet.js` (the AudioWorklet: plain JS, no imports),
-  `meter.ts` (peak and spectrum bars). Design: `docs/web-audio.md`.
+  browser made of them; browser glue), `modem-io.worklet.js` (the
+  AudioWorklet: plain JS, no imports), `meter.ts` (peak and spectrum bars),
+  `awake.ts` (the screen held on while the microphone is: a phone stops a
+  page whose screen went dark). Design: `docs/web-audio.md`.
 - `src/worker/` — `protocol.ts` (typed messages with a `jobId`, events),
   `client.ts` (page side, creates the worker lazily), `handler.ts` (the
   session: one modem on one audio channel; tested in node, also with the

@@ -311,6 +311,18 @@ The build of `main` after stage 5, a MacBook Pro and an Android phone
   what each side heard was not recorded. The channel probe (next section)
   was made to find out.
 
+## With the screen held on (2026-12-20)
+
+The same devices with a build of the screen held on while the microphone
+is (and the log of the link), by the author: **a file of 20 KB went from
+the phone to the laptop in about 3 minutes**, half a metre apart — about
+0.9 kbit/s net, near what F1 gives without a loss (1032 bit/s, the table
+of several blocks per frame). In the first test the same direction stood
+still after 18%. The log was not saved.
+
+Not tried yet with this build: from the laptop to the phone, and farther
+apart.
+
 ## The channel probe (2026-12-20)
 
 `probe.html` on the dev server records the microphone through the audio
@@ -350,10 +362,23 @@ The devices of the test above, as they stood then:
   clocks agree within 2 ppm, and nothing turns a steady tone or steady
   noise down over seconds: neither a noise suppressor nor an automatic
   gain is at work, as the constraints ask.
+- A second round half an hour later gave the same: the direct sound +2.7
+  dB at the phone and +6.9 dB at the laptop, R1, R3 and F1 short and full
+  both ways, F2 at neither this time (carriers +6 … +9 dB, where the advice
+  asks 11 for F2).
+- The phone's own sound grows by 1–1.5 dB over the first second of a
+  playing and stays there (a steady tone and steady noise, heard by the
+  laptop; the laptop's sound does not): something on the output of the
+  phone sets its level. Small, but a frame of F2 starts with its training.
+- **The receiver on the phone is fast enough by far**: its own recording
+  of 270 s, searching through noise and through the frames of both
+  devices, went through the modem worker in 4.7 s — 57 times real time
+  (Android 10, 8 cores; the MacBook: 107 times) — and gave the same texts
+  as `modem-cli` on the Mac.
 - So the losses of the field test are not the channel's: a full R3 frame
   and a full F1 frame came through the same air from the laptop to the
-  phone. Suspects in the app: the screen going dark, the speed of the
-  receiver on the phone, the turns of the link. To see them, the app is to
+  phone. Suspects in the app: the screen going dark, the turns of the
+  link. To see them, the app is to
   keep a log of the link that the device can save.
 
 ## Long frames and what a sound system may do to them (2026-12-20)
@@ -440,8 +465,8 @@ filter from a table.
 The worst case is not noise but **a frame whose beginning was missed**: its
 tones cross the preamble threshold about 60 times a second, and each crossing
 starts a search for the exact peak and the second chirp. Native: 18× real
-time, 36× since that search looks at every fourth position first. Not yet
-measured on a phone, where it matters.
+time, 36× since that search looks at every fourth position first. On a phone
+see the channel probe (2026-12-20): 57 times real time.
 
 ## Over the air between real devices (2026-11-10)
 

@@ -69,6 +69,21 @@ const app = await launch({
   browserArgs: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${microphone}`],
 });
 
+/** Runs in the page: counts the requests to keep the screen on, and the locks held. */
+function countScreenLocks() {
+  const lock = navigator.wakeLock;
+  const request = lock.request.bind(lock);
+  window.screenLock = { asked: 0, held: 0 };
+  lock.request = (type) => {
+    window.screenLock.asked++;
+    return request(type).then((sentinel) => {
+      window.screenLock.held++;
+      sentinel.addEventListener('release', () => window.screenLock.held--);
+      return sentinel;
+    });
+  };
+}
+
 async function step(name, fn) {
   app.label(name);
   await fn();
@@ -103,7 +118,7 @@ try {
   });
 
   await step('a message played into the microphone appears on the page', async () => {
-    const { page, context } = await app.open({ viewport: VIEWPORTS.phone });
+    const { page, context } = await app.open({ viewport: VIEWPORTS.phone, init: countScreenLocks });
     await coreReady(page);
     await page.click('#mic');
     await page
@@ -134,6 +149,13 @@ try {
     );
     check(/ s {2}heard frame R3 broadcast #\d+ of \d+, \d+ bytes; [-+][\d.]+ dB/.test(log), 'the log has no frame the core heard');
     check(log.includes(' text received from ') && !log.includes(HEARD), 'the log does not tell the text received, or tells its words');
+    // the screen is held on while the microphone is, and let go with it
+    const lock = () => page.evaluate(() => window.screenLock);
+    check((await lock()).asked > 0, 'the screen is not asked to stay on');
+    const held = (await lock()).held;
+    await page.click('#mic');
+    await page.waitForFunction(() => window.screenLock.held === 0, null, { timeout: 5000 }).catch(() => {});
+    check((await lock()).held === 0, `the screen is still held on (${held} lock(s) while listening)`);
     await context.close();
   });
 
