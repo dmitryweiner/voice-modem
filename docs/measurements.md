@@ -311,6 +311,18 @@ The build of `main` after stage 5, a MacBook Pro and an Android phone
   what each side heard was not recorded. The channel probe (next section)
   was made to find out.
 
+## With the screen held on (2026-12-20)
+
+The same devices with a build of the screen held on while the microphone
+is (and the log of the link), by the author: **a file of 20 KB went from
+the phone to the laptop in about 3 minutes**, half a metre apart — about
+0.9 kbit/s net, near what F1 gives without a loss (1032 bit/s, the table
+of several blocks per frame). In the first test the same direction stood
+still after 18%. The log was not saved.
+
+Not tried yet with this build: from the laptop to the phone, and farther
+apart.
+
 ## The channel probe (2026-12-20)
 
 `probe.html` on the dev server records the microphone through the audio
