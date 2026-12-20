@@ -97,6 +97,7 @@ function fakeAudio() {
     sampleRate: 48_000,
     port,
     meter: () => state.meter,
+    info: () => ({ settings: {}, baseLatency: 0, outputLatency: 0, contextTime: 0, performanceTime: 0, frames: null }),
     stop() {
       state.stopped++;
     },
