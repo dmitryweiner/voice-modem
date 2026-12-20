@@ -1084,8 +1084,9 @@ mod tests {
         );
         assert_eq!(at_alice.last(), Some(&Event::FileDelivered { id: up }));
         // The offer went in the slowest mode; the chunks fill the frames of
-        // the next ones: a block of R2, one of R3, two of F1, and the rest
-        // in a frame of F2, which takes four.
+        // the next ones: a block of R2, one of R3 (less two bytes that would
+        // take a frame of their own in R2), two of F1, and the rest in a
+        // frame of F2, which takes four.
         assert_eq!(at_bob.len(), 4);
         assert_eq!(
             at_bob[..3]
@@ -1095,7 +1096,7 @@ mod tests {
                     _ => 0,
                 })
                 .collect::<Vec<_>>(),
-            [121, 369, 2408]
+            [121, 367, 2406]
         );
         assert_eq!(
             at_bob.last(),

@@ -390,10 +390,13 @@ number of the transfer, which the sender counts from 0 (0 again after 255):
 - Chunks go in order, one at a time, each acknowledged before the next
   (stop and wait, as everything on the link). A chunk is as long as one
   frame of the mode of the moment takes: 57 bytes of the file in R1, 2039
-  in F1, 4085 in F2 and F3, and 29 bytes less with a password (the seal of
-  each message). If that frame is repeated in a slower mode, or
-  arrives in part, the link layer sends the rest as further segments, as it
-  does with a text.
+  in F1, 4085 in F3, and 29 bytes less with a password (the seal of each
+  message). If that frame is repeated in a slower mode, or arrives in part,
+  the link layer sends the rest as further segments, as it does with a
+  text. Where those segments would leave a few bytes to a frame of their
+  own (up to one in a hundred of the frame), a station that chooses its
+  mode makes the chunk shorter by them: in R3 by 2 bytes, in F2 by 3 (4082
+  bytes of the file), which then go again in two frames of R2 or F1.
 - A chunk is handed to the link layer only when nothing else waits there:
   **a text goes ahead of the rest of a file**. A station sends one file at a
   time; further ones wait, each offered when the one before is through.
