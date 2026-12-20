@@ -424,20 +424,16 @@ what is left (`docs/measurements.md`, "With the screen held on"):
    from 11 dB on the carriers of F1 frames; at a header SNR of 6–7 dB both
    F2 frames of a transfer went unanswered, each costing the frame, the
    wait and a minute barred in F1 (57 s of 186). At 8–9 dB all arrived.
-   This is the next piece of work, before stage 6. Leads, to be told apart
-   in `modem-sim` first (AGENTS.md, "Finding out why…"):
-   - the phone's own sound grows by 1–1.5 dB over the first second of a
-     playing (the probe), while an F2 frame starts with its training: the
-     sixteen points need the level the pilots last saw, and
-     `examples/long.rs` shows a level drifting by ±6 dB ruins long F2
-     frames (F1 does not mind). If that is it: follow the common gain of
-     the pilots symbol by symbol in `ofdm.rs`, as the phase is followed;
-   - the threshold of `advise` in `link.rs` (11 dB, 3 dB above white noise
-     and 5 above the simulated room) may be too close for a real room:
-     what F1's carriers read against what F2 then needs, over the air;
-   - the receiving side's log tells how a lost F2 frame was heard (its
-     carriers SNR, which block failed): the next field test saves the logs
-     of both devices.
+   **Done** (`docs/measurements.md`, "F2 in a real room";
+   `examples/recordings.rs` puts the frames of the probe's recordings
+   through the receiver): the noise of a room differs from carrier to
+   carrier, and the receiver weighed every carrier alike; it now weighs
+   each by what its own pilots show, and the lost frame of the probe
+   arrives. The longest frame of F2 stops at about 9 dB on the carriers,
+   so F2 is advised from 12 dB, not 11. Also found: the phone plays the
+   training up to 7 dB louder than the data below 1.15 kHz; following the
+   level from the pilots did not pay. Still to see: a field test, with the
+   logs of both devices.
 2. After a frame lost in R1 the station stays in R1 for a minute whatever
    the advice: `MODE_BAR` bars the failed rung and all above it. A loss in
    the slowest mode says little about the faster ones once acknowledgements

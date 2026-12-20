@@ -87,13 +87,14 @@ pub struct Heard {
 /// The fastest mode worth trying when a frame from the other station was
 /// heard like this. Each threshold is 3 dB above where the mode stops
 /// working in white noise and in a simulated room
-/// (`modem-sim/examples/modes.rs`). The tones of a header say whether
-/// carriers are worth a try; how many bits a carrier can take, only
+/// (`modem-sim/examples/modes.rs`); for the fast modes, where their longest
+/// frame stops, all of whose blocks a file needs. The tones of a header say
+/// whether carriers are worth a try; how many bits a carrier can take, only
 /// carriers tell.
 pub fn advise(heard: Heard) -> Mode {
     match heard.carriers_snr_db {
         Some(c) if c >= 16.0 => return Mode::F3,
-        Some(c) if c >= 11.0 => return Mode::F2,
+        Some(c) if c >= 12.0 => return Mode::F2,
         Some(c) if c >= 6.0 => return Mode::F1,
         _ => {}
     }
@@ -1605,7 +1606,7 @@ mod tests {
     #[test]
     fn carriers_tell_how_many_bits_they_can_take() {
         assert_eq!(
-            [6.0, 10.9, 11.0, 15.9, 16.0, 30.0].map(|snr| advise(carriers(10.0, snr))),
+            [6.0, 11.9, 12.0, 15.9, 16.0, 30.0].map(|snr| advise(carriers(10.0, snr))),
             [Mode::F1, Mode::F1, Mode::F2, Mode::F2, Mode::F3, Mode::F3]
         );
         // whatever the tones of the header looked like

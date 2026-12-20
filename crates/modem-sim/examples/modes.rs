@@ -6,11 +6,13 @@
 //!
 //! A column is the share of 40-byte frames received (of 20) at that level
 //! and, in brackets, the mean of the SNR the receiver reported. For the fast
-//! modes also the clock offsets the longest frame survives and the time the
-//! receiver takes for it.
+//! modes also their longest frames, received only when every block arrives,
+//! as a file needs them, in white noise and in a room; the clock offsets a
+//! frame of 1023 bytes survives and the time the receiver takes for it.
 
 use std::time::Instant;
 
+use modem_core::link::frame_bytes;
 use modem_core::{Frame, Kind, Mode, Receiver, RxEvent, TxConfig, encode_frame};
 use modem_sim::{Awgn, Chain, Channel, ClockOffset, Pad, Reverb, rms};
 
@@ -91,6 +93,38 @@ fn main() {
         if mode < Mode::F1 {
             continue;
         }
+
+        // The longest frame a file goes in: every block of it must arrive.
+        let longest: Vec<u8> = (0..frame_bytes(mode))
+            .map(|i| (i * 37 % 256) as u8)
+            .collect();
+        let levels = match mode {
+            Mode::F1 => [9, 6, 3, 0, -3],
+            Mode::F2 => [15, 12, 9, 6, 3],
+            _ => [21, 18, 15, 12, 9],
+        };
+        print!(
+            "  {} bytes ({:.1} s), white noise:",
+            longest.len(),
+            encode(mode, 0, &longest).len() as f32 / 16_000.0
+        );
+        for snr in levels {
+            let (good, estimate) = received(mode, &longest, |seed| {
+                padded().then(Awgn::with_snr(level, snr as f32, seed))
+            });
+            print!(" {snr:>3}:{good:<2}({estimate:>3.0})");
+        }
+        println!();
+        print!("  {} bytes, room RT60 0.3 s, direct:", longest.len());
+        for direct in levels {
+            let (good, estimate) = received(mode, &longest, |seed| {
+                padded()
+                    .then(Reverb::new(0.3, direct as f32, seed + 100))
+                    .then(Awgn::with_snr(level, 30.0, seed))
+            });
+            print!(" {direct:>3}:{good:<2}({estimate:>3.0})");
+        }
+        println!();
 
         let long: Vec<u8> = (0..1023).map(|i| (i * 37 % 256) as u8).collect();
         let long_frame = encode(mode, 0, &long);

@@ -219,7 +219,7 @@ pub fn decode(rate: Rate, soft: &[f32], used: usize) -> Vec<u8> {
 
 /// Information bits of each code word of a block of `bytes` bytes: as many
 /// code words as it takes, filled evenly, the first ones a bit more.
-fn split(rate: Rate, bytes: usize) -> impl Iterator<Item = usize> {
+pub fn split(rate: Rate, bytes: usize) -> impl Iterator<Item = usize> {
     let bits = bytes * 8;
     let words = bits.div_ceil(rate.info_bits()).max(1);
     (0..words).map(move |word| bits / words + usize::from(word < bits % words))

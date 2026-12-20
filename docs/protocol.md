@@ -202,7 +202,10 @@ exceeds it is cut off.
 
 The receiver takes the picture of the channel from the training symbols and
 follows the phase with the pilots, which also refresh that picture: in eight
-symbols every carrier has been a pilot. Its window starts in the middle of
+symbols every carrier has been a pilot. What the pilots of a carrier were off
+by over the frame is its noise, and the soft values of the carrier are
+weighed by it: the reverberation of a room longer than the prefix reaches
+every carrier at a level of its own. Its window starts in the middle of
 the prefix, so the clocks of the two sound cards may drift apart by 4 ms
 during a frame.
 
@@ -333,8 +336,9 @@ amateur radio bands; the app says so next to the password.
   acknowledged frame (echo counts as noise there). From the signal-to-noise
   ratio of the header tones: R2 from −1 dB, R3 from 5 dB, F1 from 6 dB. From
   that on the carriers, when the frame was a fast one: F1 from 6 dB, F2 from
-  11 dB, F3 from 16 dB, and no more than R3 below that. Each is about 3 dB
-  above where the mode stops in white noise and in a simulated room.
+  12 dB, F3 from 16 dB, and no more than R3 below that. Each is about 3 dB
+  above where the mode stops in white noise and in a simulated room; for
+  the fast modes, where their longest frame stops.
 - A station starts in R1. On an acknowledgement it moves to the advised mode
   if that is slower, and one mode faster if the advice is faster and the
   frame arrived whole. When a frame is not acknowledged it is repeated one

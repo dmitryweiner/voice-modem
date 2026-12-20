@@ -13,7 +13,9 @@
 //! Each symbol starts with a copy of its own end (the cyclic prefix), so an
 //! echo shorter than that only changes the picture of the channel. The long
 //! echo of a room is noise for these modes: every carrier sounds all the
-//! time and there is nowhere to hide from it.
+//! time and there is nowhere to hide from it. It is not the same noise on
+//! every carrier, though, and what a carrier's pilots were off by over the
+//! frame tells how much to believe that carrier.
 
 use std::f32::consts::TAU;
 
@@ -49,6 +51,10 @@ pub const DATA_CARRIERS: usize = CARRIERS - CARRIERS / PILOT_STEP;
 const PEAK_TO_RMS: f32 = 2.8;
 /// How much of a new pilot goes into the picture of the channel.
 const CHANNEL_UPDATE: f32 = 0.25;
+/// The noise of a carrier is what its own pilots were off by, together with
+/// the mean over all carriers as if that were this many pilots more: a
+/// carrier is a pilot once in eight symbols, and a short frame has few.
+const NOISE_PRIOR: f32 = 8.0;
 /// Gains of the loops that follow the common phase and the slope of the
 /// phase over the carriers (the drift of the timing): position and rate.
 const PHASE_GAIN: (f32, f32) = (0.5, 0.1);
@@ -364,8 +370,10 @@ pub fn demodulate(
     };
     let mut slope = Loop::default();
 
-    let half = params.bits_per_carrier / 2;
-    let mut soft = Vec::with_capacity((symbols - TRAINING_SYMBOLS) * params.bits_per_symbol());
+    // Every data carrier equalised, with the power of the channel on it; the
+    // soft bits wait for the noise of each carrier, known at the end.
+    let mut equalised = Vec::with_capacity((symbols - TRAINING_SYMBOLS) * DATA_CARRIERS);
+    let (mut carrier_noise, mut carrier_pilots) = ([0.0f32; CARRIERS], [0usize; CARRIERS]);
     let (mut signal, mut noise) = (0.0f32, 0.0f32);
     // The sums after each data symbol.
     let mut sums = Vec::with_capacity(symbols - TRAINING_SYMBOLS);
@@ -415,19 +423,34 @@ pub fn demodulate(
             let power = reference.norm();
             if is_pilot(index, carrier) {
                 let pilot = received[carrier] * known(carrier).conj();
+                let error = (pilot - reference).norm();
                 signal += power;
-                noise += (pilot - reference).norm();
+                noise += error;
+                carrier_noise[carrier] += error;
+                carrier_pilots[carrier] += 1;
                 // The pilot as the channel alone would give it, into the picture.
                 channel[carrier] = channel[carrier].scaled(1.0 - CHANNEL_UPDATE)
                     + (pilot * turn.conj()).scaled(CHANNEL_UPDATE);
             } else {
-                let equalised =
-                    (received[carrier] * reference.conj()).scaled(1.0 / power.max(1e-30));
-                soft_axis(equalised.re, half, power, &mut soft);
-                soft_axis(equalised.im, half, power, &mut soft);
+                let point = (received[carrier] * reference.conj()).scaled(1.0 / power.max(1e-30));
+                equalised.push((carrier, point, power));
             }
         }
         sums.push((signal, noise));
+    }
+
+    // How sure a carrier is: the power of the channel on it over its own noise.
+    let mean = noise / carrier_pilots.iter().sum::<usize>().max(1) as f32;
+    let carrier_noise: [f32; CARRIERS] = std::array::from_fn(|carrier| {
+        (carrier_noise[carrier] + mean * NOISE_PRIOR)
+            / (carrier_pilots[carrier] as f32 + NOISE_PRIOR)
+    });
+    let half = params.bits_per_carrier / 2;
+    let mut soft = Vec::with_capacity(equalised.len() * params.bits_per_carrier);
+    for (carrier, point, power) in equalised {
+        let weight = power * mean / carrier_noise[carrier].max(f32::MIN_POSITIVE);
+        soft_axis(point.re, half, weight, &mut soft);
+        soft_axis(point.im, half, weight, &mut soft);
     }
     let mut taken = 0;
     let (blocks, snr_db) = blocks
@@ -678,6 +701,51 @@ mod tests {
             "{:?}",
             received.snr_db
         );
+    }
+
+    #[test]
+    fn a_carrier_counts_as_much_as_its_own_noise_allows() {
+        // Reverberation longer than the prefix is noise of a level of its own
+        // on every carrier: here twelve carriers drown, the others are clear.
+        let lens = [1027; 3];
+        let blocks = lens.map(data);
+        let mut clean = Vec::new();
+        modulate(
+            &QAM16,
+            &blocks.each_ref().map(Vec::as_slice),
+            0.5,
+            &mut clean,
+        );
+        let mut seed = 3u32;
+        let mut uniform = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32
+        };
+        let mut gaussian = move || {
+            let (radius, angle) = ((-2.0 * (uniform() + 1e-9).ln()).sqrt(), TAU * uniform());
+            Complex::new(radius * angle.cos(), radius * angle.sin()).scaled(0.5f32.sqrt())
+        };
+        let mut noise = Vec::with_capacity(clean.len());
+        while noise.len() < clean.len() {
+            // 0 dB on carriers 40–51, 16 dB on the others
+            let values = std::array::from_fn(|carrier| {
+                let sigma = if (40..52).contains(&carrier) {
+                    1.0
+                } else {
+                    0.16
+                };
+                gaussian().scaled(sigma)
+            });
+            symbol(&values, 0.5, &mut noise);
+        }
+        let heard: Vec<f32> = clean.iter().zip(&noise).map(|(x, n)| x + n).collect();
+        let received = demodulate(&QAM16, &heard, &lens, 0.0);
+        let whole = received
+            .blocks
+            .iter()
+            .zip(&blocks)
+            .map(|(got, sent)| got == sent);
+        assert_eq!(whole.collect::<Vec<_>>(), [true; 3]);
     }
 
     #[test]

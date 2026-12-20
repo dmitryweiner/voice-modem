@@ -92,6 +92,9 @@ keeps the power a single tone would have over the same noise — and
 noise, the same room or a little more. The station therefore goes from R3
 straight to F1 and leaves R4 for channels that carry tones but not phases.
 
+The longest frames of the fast modes, which files go in, need more: "F2
+in a real room" below, where the thresholds of the advice now come from.
+
 What the receiver reports on such channels (the numbers the choice of mode
 goes by): in white noise the SNR itself, on the header and on the carriers
 alike; in the room the header reads 1–3 dB below the "direct" figure, and
@@ -344,7 +347,7 @@ deflate) with the log of the link saved by the sender, half a metre apart:
   laptop. Leads: the phone's own sound grows by 1–1.5 dB in the first
   second of a playing (the probe), where an F2 frame has its training;
   the threshold of 11 dB is 3 dB above where F2 stops in white noise and
-  5 dB above the simulated room.
+  5 dB above the simulated room. What it was: "F2 in a real room" below.
 - Smaller costs seen in the log: after one text went unanswered in R1
   (the laptop was not listening yet), the station stayed in R1 for a
   minute however good the advice (`MODE_BAR` bars a failed rung and all
@@ -436,6 +439,81 @@ may add:
   of F2: its sixteen points need the level the pilots last saw.
 - The probe found neither on these two devices. Should another device
   show them, this is where to start.
+
+## F2 in a real room (2026-12-20)
+
+Why frames of F2 from the phone were lost where the advice named F2 (the
+field test above), found on the recordings of the probe:
+`cargo run --release -p modem-sim --example recordings --
+recordings/probe-signal.wav recordings/2026-12-20-*.wav` puts every frame
+of carriers in them through the receiver, as recorded and with white noise
+added, and compares it with what was sent.
+
+- **The noise of a room is not the same on every carrier.** The
+  reverberation longer than the prefix (8 ms) reaches each carrier at a
+  level of its own, a pattern that holds for the length of a frame. On the
+  F2 frame from the phone that was lost (the second round, carriers +8.8
+  dB), a dozen carriers between 2.2 and 2.5 kHz read 0 dB or less and others
+  +15 to +18 dB. The receiver weighed the soft bits of a carrier by the
+  power of the channel on it alone, as if the noise were the same
+  everywhere, and a carrier lost in reverberation spoke as loudly as a clear
+  one. Now each carrier is weighed by the noise its own pilots show over the
+  frame (`ofdm.rs`; the mean of all carriers counts as eight pilots more,
+  since a short frame has few).
+- **The phone plays the training louder than the data.** On every frame of
+  carriers the phone played, heard by the laptop and by the phone itself,
+  the two training symbols came out 3.5–7 dB louder than the data on the
+  carriers below 1.15 kHz and up to 2 dB on the others, against what was
+  sent; the laptop's frames within 1 dB. The first data symbols are still
+  louder, then the level holds: something on the phone's output (a limiter
+  that lets the even training through and holds back the peakier data)
+  takes a few hundred milliseconds to act, and the 1.4 dB that the probe's
+  tone grows by in its first second may be the same thing. The picture of
+  the channel, taken from the training, needs some 2 s of pilots to come
+  down to the data: 16-QAM reads amplitudes and lost its first block,
+  QPSK does not and F1 never minded. Following the level from the pilots
+  of every symbol, in the whole band or in parts of it, was tried and did
+  not pay: at 9 dB the eight pilots of a symbol are too few to tell a level
+  by, and the noise it added cost more than it won. The weights by noise
+  take part of it: a carrier whose picture is off shows that as noise.
+
+The receiver before and after, on the recordings of the probe (code words
+lost of 104 in the longest frame, with noise of two trials of 208):
+
+| Frame of 4092 bytes, recording           | Carriers | Before: blocks, words lost (with noise 18, 15, 12, 9 dB down) | Now                         |
+| ---------------------------------------- | -------- | ------------------------------------------------------------- | --------------------------- |
+| phone → laptop, 2nd round (the lost one) | +9.0 dB  | 0 of 4, 5 (13, 20, 32, 88)                                    | **4 of 4**, 0 (2, 4, 5, 20) |
+| phone → laptop, 1st round                | +12.9 dB | 4 of 4, 0 (0, 0, 0, 1)                                        | the same                    |
+| laptop → phone, 1st round                | +6.9 dB  | 0 of 4, 99 (204, 206, 208, 208)                               | 0 of 4, 82 (171 … 206)      |
+| laptop → phone, 2nd round                | +6.3 dB  | 0 of 4, 102 (207, 207, 207, 208)                              | 0 of 4, 85 (179 … 206)      |
+| all 48 frames of carriers                |          | 209 (430, 441, 455, 513)                                      | 170 (359, 384, 408, 441)    |
+
+No frame lost more than before. At the phone, +6 … +7 dB on the carriers,
+F2 stays out of reach: the room, as the probe said.
+
+In simulation (`examples/modes.rs`, which now also sends the longest frame
+of each fast mode; 20 per point): the longest frames need more than the
+short ones of the mode table, and the room is where the weights tell.
+
+| Mode, longest frame      | White noise, all arrive | Room RT60 0.3 s, all arrive | The room 3 dB below that: before → now |
+| ------------------------ | ----------------------- | --------------------------- | -------------------------------------- |
+| F1, 2046 bytes in 13.3 s | 6 dB (3 dB: 14 of 20)   | direct 3 dB, carriers +6    | direct 0 dB: 0 → 14 of 20              |
+| F2, 4092 bytes in 13.3 s | 12 dB (9 dB: 18 of 20)  | direct 9 dB, carriers +11   | direct 6 dB: 1 → 14 of 20              |
+| F3, 4092 bytes in 9.2 s  | 15 dB (12 dB: 10 of 20) | direct 12 dB, carriers +14  | direct 9 dB: 0 → 0                     |
+
+White noise is the same on every carrier and gives the same before and
+after; so do short frames, within a frame or two of 20.
+
+**The advice.** The longest frame of F2 stops at about 9 dB on the carriers
+in white noise and in the simulated room alike, and the real one was lost
+at +8.8 dB (it now arrives, and with a little noise added mostly still
+does): the threshold of 11 dB was 2 dB above that, and the field test had
+frames advised there that were lost. F2 is now advised from 12 dB on the
+carriers. F1 (6 dB) and F3 (16 dB) are 3 dB above where their longest
+frames stop already.
+
+Not known yet: what this does over the air. The next field test saves the
+logs of both devices.
 
 ## Mode R1 through speech codecs (2026-11-10)
 
