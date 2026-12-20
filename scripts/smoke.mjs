@@ -5,7 +5,8 @@
 // --preview it runs against a fresh production build and also checks that
 // the service worker makes the app (WASM core included) work offline and
 // that a new deploy reaches a page that is already open (phones suspend
-// pages, never close them).
+// pages, never close them); without it, that the channel probe (probe.html,
+// dev server only) records, sends and measures the receiver.
 //
 // The microphone is a WAV file made by modem-cli, which Chromium plays in a
 // loop as its fake capture device: the whole chain from the AudioWorklet to
@@ -19,7 +20,7 @@
 // console error. New checks are new steps here, not new scripts.
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -229,6 +230,38 @@ try {
         await context.close();
       });
     }
+  }
+
+  if (!preview) {
+    await step('the channel probe records, plays, sends, and measures the receiver', async () => {
+      if (!existsSync('recordings/probe-end.wav')) execFileSync('node', ['scripts/probe.mjs', 'signal'], { stdio: 'ignore' });
+      const { page, context } = await app.open();
+      await page.goto(new URL('probe.html', app.base).href);
+      await page.fill('#label', 'smoke');
+      await page.click('#start');
+      await page.locator('#play:not([disabled])').waitFor({ timeout: 15_000 });
+      await page.click('#play');
+      await page.waitForTimeout(3000);
+      const status = page.locator('#status');
+      check(/^Recording: [\d.]+ s at \d+ Hz/.test(await status.textContent()), `the probe says ${await status.textContent()}`);
+      await page.click('#stop');
+      await page.locator('#measure:not([disabled])').waitFor({ timeout: 20_000 });
+      const sent = (await status.textContent()).match(/^Sent: (recordings\/[\w-]+)\.wav/);
+      check(sent !== null, `the probe says ${await status.textContent()}`);
+      const files = [`${sent[1]}.wav`, `${sent[1]}.json`, `${sent[1]}-receiver.json`];
+      try {
+        await page.click('#measure');
+        await page.locator('#measure:not([disabled])').waitFor({ timeout: 60_000 });
+        check((await status.textContent()).startsWith('Receiver: '), `the probe says ${await status.textContent()}`);
+        check(
+          files.every((file) => existsSync(file)),
+          'the recording, its notes or the measurement did not arrive',
+        );
+      } finally {
+        for (const file of files) rmSync(file, { force: true });
+      }
+      await context.close();
+    });
   }
 
   if (preview) {

@@ -56,6 +56,10 @@ speaker, and why it is built this way.
 - **The page learns about sound from two sides**: `txStart` from the worker
   when samples go to the worklet, `txEnd` when the worklet answers `'idle'`
   — the last sample has gone to the device.
+- **What the browser made of the device** (`AudioSession.info`): the
+  microphone's constraints as applied, the latencies, the clock of the
+  sound against the page's, and Chrome's count of microphone frames it
+  dropped. The channel probe records it with every recording.
 - **The meter is the browser's own `AnalyserNode`**, read by the page 20 times
   a second: the peak of the waveform and the spectrum up to 4 kHz in 48 bars
   (`src/audio/meter.ts`). It is a display only; the modem measures the signal
@@ -75,4 +79,8 @@ page must wait for the recording to fall silent, transmit, and — nobody
 answers a fake microphone — transmit again; a file is offered and given up.
 
 What only real devices can tell — speakers, microphones, rooms, what phones
-do to the audio path — goes to [measurements.md](measurements.md).
+do to the audio path — is recorded with the channel probe (`probe.html` on
+the dev server, `scripts/probe.mjs`; AGENTS.md, Scripts): the same audio
+path as the app, a known signal, an analysis that tells the band, the
+noise, the room and the audio path apart. The results go to
+[measurements.md](measurements.md).
