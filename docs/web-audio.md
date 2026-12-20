@@ -29,6 +29,12 @@ speaker, and why it is built this way.
 - **The core converts the sample rate.** The device runs at its own rate
   (48 or 44.1 kHz as a rule); `Modem::new` takes it and resamples to and from
   16 kHz inside (`crates/modem-core/src/resample.rs`).
+- **The screen stays on while the microphone is** (`awake.ts`, a screen
+  wake lock): a phone whose screen goes dark stops the page, and the modem
+  with it — a transfer stands still and the other side gives up. The
+  browser lets the lock go whenever the page is hidden; it is asked for
+  again when the page comes back. Where it is refused, the modem runs as
+  before.
 - **The microphone is opened raw**: `echoCancellation`, `noiseSuppression` and
   `autoGainControl` off. Each of them is built to keep speech and remove
   everything else. Whether a browser honours the request is its own matter:

@@ -161,7 +161,8 @@ the worker with WASM, audio) → a step in `scripts/smoke.mjs`.
   file to accept or decline.
 - `src/audio/` — `engine.ts` (AudioContext, microphone, wiring; browser
   glue), `modem-io.worklet.js` (the AudioWorklet: plain JS, no imports),
-  `meter.ts` (peak and spectrum bars). Design: `docs/web-audio.md`.
+  `meter.ts` (peak and spectrum bars), `awake.ts` (the screen held on while
+  the microphone is: a phone stops a page whose screen went dark). Design: `docs/web-audio.md`.
 - `src/worker/` — `protocol.ts` (typed messages with a `jobId`, events),
   `client.ts` (page side, creates the worker lazily), `handler.ts` (the
   session: one modem on one audio channel; tested in node, also with the
