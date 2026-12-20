@@ -111,6 +111,7 @@ push and PR; a push to `main` publishes `dist/` to GitHub Pages.
 | the key of a password            | ~0.1 s, native and as WASM                         |
 | receiver, searching in noise     | 131× real time native; 95× as WASM at 48 kHz       |
 | receiver, amid modem tones       | 36× real time native (a frame with a missed start) |
+| receiver, a recording of a room  | 107× as WASM in Chrome; 57× on an Android phone    |
 
 ## Finding out why something fails on a real channel
 
