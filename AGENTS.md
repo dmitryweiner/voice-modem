@@ -72,8 +72,22 @@ login shell may put an older one first). Rust — stable with the
 - `cargo run --release -p modem-sim --example packing` — chat texts in UTF-8
   and packed, with their frames in R1; files as they are and deflated.
   Source of the packing tables in `docs/measurements.md`.
+- `cargo run --release -p modem-sim --example long` — short frames against
+  the longest of each mode through what an audio path may add to a room: a
+  clock offset, a level that drifts, buffers lost or repeated. Source of
+  the long-frame table in `docs/measurements.md`.
 - `node scripts/codecs.mjs` — the modem through real speech codecs with
   ffmpeg (`--mode r3` or `f1` for another mode, `--keep` keeps the WAV files).
+- The channel probe, for a real channel between two devices: start
+  `npm run dev:lan`, open `https://<this computer>:5173/probe.html` on both;
+  each records while the other plays a test signal, the recordings go to
+  `recordings/` (gitignored), and the phone can measure its receiver on
+  its recording. `node scripts/probe.mjs analyze` reports for each: noise,
+  the response and distortion of speaker and microphone, whether something
+  turns steady sounds down, the clocks and lost samples, the echo of the
+  room as `Reverb` of modem-sim takes it, and every frame of the modem
+  (`modem-cli decode --frames`). `node scripts/probe.mjs signal` rebuilds
+  the signal (ffmpeg and cargo needed).
 - `npm run smoke` — the browser smoke, see above.
 
 CI (`.github/workflows/ci.yml`) runs `check` and the preview smoke on every
@@ -81,26 +95,30 @@ push and PR; a push to `main` publishes `dist/` to GitHub Pages.
 
 ## What costs what
 
-| Operation                       | Time (M-series Mac)                                |
-| ------------------------------- | -------------------------------------------------- |
-| `npm run wasm`, nothing changed | 0.3 s                                              |
-| `npm run wasm`, clean           | ~40 s (first run also installs `wasm-bindgen-cli`) |
-| `npm run check`, warm           | ~11 s                                              |
-| `npm run smoke -- --preview`    | ~36 s                                              |
-| `cargo test --workspace`, warm  | ~6 s (the link and file tests take most of it)     |
-| the sweep example               | ~50 s                                              |
-| the modes example               | ~2 min                                             |
-| the pause example               | ~1.5 min                                           |
-| `node scripts/codecs.mjs`       | ~10 s per mode                                     |
-| the key of a password           | ~0.1 s, native and as WASM                         |
-| receiver, searching in noise    | 131× real time native; 95× as WASM at 48 kHz       |
-| receiver, amid modem tones      | 36× real time native (a frame with a missed start) |
+| Operation                        | Time (M-series Mac)                                |
+| -------------------------------- | -------------------------------------------------- |
+| `npm run wasm`, nothing changed  | 0.3 s                                              |
+| `npm run wasm`, clean            | ~40 s (first run also installs `wasm-bindgen-cli`) |
+| `npm run check`, warm            | ~11 s                                              |
+| `npm run smoke -- --preview`     | ~36 s                                              |
+| `cargo test --workspace`, warm   | ~6 s (the link and file tests take most of it)     |
+| the sweep example                | ~50 s                                              |
+| the modes example                | ~2 min                                             |
+| the pause example                | ~1.5 min                                           |
+| the long example                 | ~4 min                                             |
+| `node scripts/probe.mjs analyze` | ~3 s per recording of 4–5 min                      |
+| `node scripts/codecs.mjs`        | ~10 s per mode                                     |
+| the key of a password            | ~0.1 s, native and as WASM                         |
+| receiver, searching in noise     | 131× real time native; 95× as WASM at 48 kHz       |
+| receiver, amid modem tones       | 36× real time native (a frame with a missed start) |
 
 ## Finding out why something fails on a real channel
 
-What worked for the range over the air: reproduce the numbers the user saw
-(the SNR shown under a message, where it stops) in `modem-sim` first — add
-the missing channel model if need be — then compare variants there
+First record the channel with the probe (Scripts): it tells the band, the
+noise, the room and the audio path apart, and decodes frames of every mode
+over it. What worked for the range over the air: reproduce the numbers the
+user saw (the SNR shown under a message, where it stops) in `modem-sim`
+first — add the missing channel model if need be — then compare variants there
 (`examples/modes.rs`), and only then change the modem. A change is judged by
 the user's next test on real devices, which goes into `docs/measurements.md`.
 
@@ -159,8 +177,8 @@ the worker with WASM, audio) → a step in `scripts/smoke.mjs`.
   files with their statuses (sealed or not, broadcast as the share sent),
   cancel, resend and clear, the text and the file to send, the offer of a
   file to accept or decline.
-- `src/audio/` — `engine.ts` (AudioContext, microphone, wiring; browser
-  glue), `modem-io.worklet.js` (the AudioWorklet: plain JS, no imports),
+- `src/audio/` — `engine.ts` (AudioContext, microphone, wiring, what the
+  browser made of them; browser glue), `modem-io.worklet.js` (the AudioWorklet: plain JS, no imports),
   `meter.ts` (peak and spectrum bars). Design: `docs/web-audio.md`.
 - `src/worker/` — `protocol.ts` (typed messages with a `jobId`, events),
   `client.ts` (page side, creates the worker lazily), `handler.ts` (the
@@ -179,9 +197,16 @@ the worker with WASM, audio) → a step in `scripts/smoke.mjs`.
 - `src/style.css` — mobile first, logical properties, light and dark. The app
   fills the screen and the messages scroll in their box; a phone hides what
   a desktop shows (heading, introduction, settings while the modem runs).
+- `probe.html`, `src/probe/` — the channel probe, dev server only (not in
+  the build): `main.ts` (the page: records through `engine.ts`, plays the
+  signal as the modem plays a transmission, measures the receiver through
+  the modem worker), `recording.ts` (16-bit samples, the WAV file),
+  `plugin.ts` (the dev server's side: the signal out, recordings into
+  `recordings/`), `signal.ts` (shared with `scripts/probe.mjs`).
 - `public/` — manifest, icons (`icon.svg` is the source; still the template's).
 - `scripts/lib/harness.mjs` — Playwright plumbing; `scripts/smoke.mjs` — the
-  smoke; `scripts/icons.mjs` — icon rendering.
+  smoke; `scripts/icons.mjs` — icon rendering; `scripts/probe.mjs` — the
+  probe's signal and its analysis.
 - `docs/` — user and design docs; `plans/` — plans.
 
 ## Architectural invariants

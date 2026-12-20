@@ -295,6 +295,90 @@ Not measured: a broadcast between real devices.
 
 Not measured: a phone deriving the key.
 
+## Stage 5 over the air (2026-12-20)
+
+The build of `main` after stage 5, a MacBook Pro and an Android phone
+(Android 10, Chrome 159) in a room, by the author:
+
+| From → to      | Texts                     | A file                                                                             |
+| -------------- | ------------------------- | ---------------------------------------------------------------------------------- |
+| phone → laptop | delivered                 | 16.6 KB (.docx): up to 2800 bit/s (F2), then down to 1400 (F1); stood still at 18% |
+| laptop → phone | delivered, 250 bit/s (R3) | 85 KB (.pdf): from 250 bit/s down to 125 and 62.5, nothing acknowledged            |
+
+- The screen of the phone went dark once during a transfer. The app keeps no
+  wake lock, and a phone may stop a page whose screen is off.
+- The screens tell the speed and the progress, not why a frame was lost:
+  what each side heard was not recorded. The channel probe (next section)
+  was made to find out.
+
+## The channel probe (2026-12-20)
+
+`probe.html` on the dev server records the microphone through the audio
+path of the app while the other device plays a known signal;
+`node scripts/probe.mjs analyze` reads the recording (AGENTS.md, Scripts).
+The devices of the test above, as they stood then:
+
+| What                                          | Phone → laptop       | Laptop → phone     |
+| --------------------------------------------- | -------------------- | ------------------ |
+| Noise in the band of the modem (750–2750 Hz)  | −67 dBFS             | −64 dBFS           |
+| SNR from the noise alone, as the modem counts | +36 dB               | +34 dB             |
+| Response in the band, against what was sent   | −16 … −20 dB         | −14 … −17 dB       |
+| 2nd and 3rd harmonics in the band             | −30 … −46 dB         | −38 … −47 dB       |
+| Direct sound against all reflections          | +7.5 dB              | **+1.2 dB**        |
+| Reverberation time                            | 0.31 s               | 0.35 s             |
+| Clocks of the two devices                     | 2 ppm apart          | 1 ppm apart        |
+| Samples lost or added on the way              | none                 | none               |
+| A steady tone over 6 s                        | +1.4 dB in the 1st s | steady             |
+| SNR the receiver reported, header             | +9 … +10 dB          | +1 … +4 dB         |
+| SNR the receiver reported, carriers           | +10 … +13 dB         | +6 … +9 dB         |
+| R1, R3, F1: a short text and a full frame     | all arrived          | all arrived        |
+| F2: a short text and a full frame             | both arrived         | the short one only |
+
+- **Neither the band nor the noise limits this channel: the room does.**
+  The response is flat within ±2 dB over the band of the modem (the phone's
+  speaker loses the bass: −50 dB at 100 Hz, far below the band), the noise
+  is 34–36 dB down. At the phone the reflections carry nearly as much
+  energy as the direct sound, and the SNR the receiver reports there (+1 to
+  +4 dB) is that echo: the room model said the header reads 1–3 dB below
+  "direct".
+- The room model holds: at a direct sound of +1.2 dB it lets R3 (−3 dB),
+  F1 (0 dB) and not F2 (6 dB) through, at +7.5 dB F2 as well (the mode
+  table above) — what arrived here.
+- Nothing on the way does what was feared: Chrome reports no frame of the
+  microphone dropped (0 of 12.9 million on the phone), no buffer is lost or
+  repeated (the chirps arrive on time to a fraction of a sample), the
+  clocks agree within 2 ppm, and nothing turns a steady tone or steady
+  noise down over seconds: neither a noise suppressor nor an automatic
+  gain is at work, as the constraints ask.
+- So the losses of the field test are not the channel's: a full R3 frame
+  and a full F1 frame came through the same air from the laptop to the
+  phone. Suspects in the app: the screen going dark, the speed of the
+  receiver on the phone, the turns of the link. To see them, the app is to
+  keep a log of the link that the device can save.
+
+## Long frames and what a sound system may do to them (2026-12-20)
+
+`cargo run --release -p modem-sim --example long` — frames received of 20,
+a short one (40 bytes) against the longest of the mode, in a room 3 dB
+above where a short frame of the mode stops, plus what a real audio path
+may add:
+
+| Mode, longest frame | The room alone | Clock 300 ppm | Level ±6 dB, 2 s | 43 samples lost, every 5 s | 160 samples lost, every 2 s |
+| ------------------- | -------------- | ------------- | ---------------- | -------------------------- | --------------------------- |
+| R1, 10 s            | 20 / 20        | 20 / 20       | 20 / 20          | 20 / 20                    | 16 / 14                     |
+| R3, 9.6 s           | 20 / 20        | 20 / 20       | 20 / 20          | 20 / 20                    | 13 / 0                      |
+| F1, 13.3 s          | 20 / 20        | 20 / 20       | 20 / 20          | 18 / 1                     | 8 / 0                       |
+| F2, 13.3 s          | 20 / 20        | 20 / 20       | 20 / **0**       | 18 / 1                     | 6 / 0                       |
+
+- A single buffer lost or added anywhere in a frame of carriers (43
+  samples here are 128 at 48 kHz, one quantum of Web Audio) ruins the rest
+  of it: the receiver keeps the timing it found at the start. The tones
+  shrug off small slips and fall to long ones. A level that drifts by a few
+  decibels over seconds, as an automatic gain does, ruins the long frames
+  of F2: its sixteen points need the level the pilots last saw.
+- The probe found neither on these two devices. Should another device
+  show them, this is where to start.
+
 ## Mode R1 through speech codecs (2026-11-10)
 
 `node scripts/codecs.mjs` — five messages of 2 to 255 bytes (64 s) through
