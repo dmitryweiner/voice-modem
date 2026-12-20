@@ -339,8 +339,9 @@ amateur radio bands; the app says so next to the password.
   if that is slower, and one mode faster if the advice is faster and the
   frame arrived whole. When a frame is not acknowledged it is repeated one
   mode slower, and the mode that failed is not used again for a minute,
-  whatever the advice. After two minutes without an acknowledgement it
-  starts from R1 again.
+  whatever the advice; a frame lost in R1 is repeated in R1 and bars
+  nothing. After two minutes without an acknowledgement it starts from R1
+  again.
 - Each direction has its own mode. A station can instead be fixed to one
   mode; broadcast frames always are.
 

@@ -110,7 +110,8 @@ pub fn advise(heard: Heard) -> Mode {
 const MODE_MEMORY: u64 = ms(120_000);
 /// A mode that got no acknowledgement is not tried again for this long,
 /// whatever the advice: the signal-to-noise ratio does not tell everything
-/// (a codec, a speaker that distorts).
+/// (a codec, a speaker that distorts). The slowest mode is not barred: there
+/// is nothing to fall back to, and its loss says nothing about the others.
 const MODE_BAR: u64 = ms(60_000);
 /// The longest text of one message, bytes of UTF-8.
 pub const MAX_TEXT_BYTES: usize = 1000;
@@ -838,11 +839,13 @@ impl Link {
             let attempt = flight.attempts + 1;
             let (from, to) = BACKOFF;
             let at = now + self.random_in((from, from + ((to - from) << (attempt - 2))));
-            // Whatever the reason, a slower mode has the better chance.
-            if self.config.mode.is_none() {
+            // Whatever the reason, a slower mode has the better chance. A
+            // frame lost in the slowest says nothing about the faster ones:
+            // the other side may not have been listening yet.
+            if self.config.mode.is_none() && rung(self.tx_mode) > 0 {
                 let failed = rung(self.tx_mode);
                 self.barred = Some((failed, now + MODE_BAR));
-                self.set_mode(LADDER[failed.saturating_sub(1)]);
+                self.set_mode(LADDER[failed - 1]);
             }
             if let Some(flight) = &mut self.in_flight {
                 flight.phase = Phase::Ready { at };
@@ -1710,6 +1713,35 @@ mod tests {
         air.links[0].send_text("up again").unwrap();
         air.run(ms(10_000));
         assert_eq!(modes(&air, 0)[5..], [Mode::F2, Mode::F1, Mode::F2]);
+    }
+
+    #[test]
+    fn a_frame_lost_in_the_slowest_mode_bars_no_faster_one() {
+        let mut air = Air::pair();
+        air.snr = 8.0;
+        // The other station was not listening yet when the first frame came.
+        let mut first = true;
+        air.hears = Box::new(move |sender, _, frame| {
+            if sender == 0 && frame.kind == Kind::Data && first {
+                first = false;
+                return false;
+            }
+            true
+        });
+        for text in ["one", "two", "three", "four"] {
+            air.links[0].send_text(text).unwrap();
+        }
+        air.run(ms(40_000));
+        assert_eq!(
+            air.events[1]
+                .iter()
+                .filter(|e| matches!(e, LinkEvent::Text { .. }))
+                .count(),
+            4
+        );
+        // Nothing is slower than R1: the repeat went in R1 as well, and once
+        // acknowledgements come back the station climbs as if nothing was lost.
+        assert_eq!(modes(&air, 0), [Mode::R2, Mode::R3, Mode::F1]);
     }
 
     /// The data frames a station sent: frame number and payload length.
