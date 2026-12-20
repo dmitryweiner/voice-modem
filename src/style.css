@@ -264,6 +264,9 @@ input {
   gap: 12px;
   margin-block: 12px 8px;
 }
+.feed-head > h2 {
+  flex: 1;
+}
 .feed-head > button {
   min-block-size: 36px;
   padding-inline: 12px;

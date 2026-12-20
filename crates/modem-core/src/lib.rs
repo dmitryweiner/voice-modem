@@ -16,6 +16,7 @@ pub mod fountain;
 pub mod frame;
 pub mod ldpc;
 pub mod link;
+pub mod log;
 pub mod mfsk;
 pub mod modem;
 pub mod ofdm;

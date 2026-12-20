@@ -113,8 +113,9 @@ interface Setup {
   audio?: ReturnType<typeof fakeAudio>;
 }
 
-/** Renders the app and lets the core answer. */
+/** Renders the app and lets the core answer. What it gives to save lands in `saved`; its clock stands at 11:05:07. */
 async function start({ storage = new MemoryStorage(), languages = ['en-US'], core = fakeCore(), audio = fakeAudio() }: Setup = {}) {
+  const saved: { name: string; text: string }[] = [];
   // oxlint-disable-next-line typescript/require-await -- async `act` flushes the promise of the core
   await act(async () => {
     render(
@@ -124,10 +125,12 @@ async function start({ storage = new MemoryStorage(), languages = ['en-US'], cor
         core={core.client}
         startAudio={audio.startAudio}
         fileUrl={(bytes) => `blob:${bytes.length}:${bytes[0]}`}
+        saveFile={(name, bytes) => saved.push({ name, text: new TextDecoder().decode(bytes) })}
+        now={() => new Date(2026, 11, 20, 11, 5, 7)}
       />,
     );
   });
-  return { storage, core, audio };
+  return { storage, core, audio, saved };
 }
 
 /** A click or a submit whose handler awaits something. */
@@ -338,6 +341,31 @@ describe('messages', () => {
     expect(text('#feed .received .text')).toBe('Привет!');
     expect(text('#feed .received small')).toBe('Received · signal +12 dB to noise');
     expect(exists('.empty')).toBe(false);
+  });
+
+  it('keeps a log of the link to save: what the core heard and sent, what became of texts, never their words', async () => {
+    expect(exists('#save-log')).toBe(false);
+    const { core, saved } = await listening();
+    core.emit({ kind: 'log', text: '     2.50 s  heard frame R1 data #0 of 9, 9 bytes; +4.2 dB, +0.0 Hz' });
+    core.emit(received('секрет', 4.2));
+    await send('тайна');
+    core.emit({ kind: 'retry', id: 1, attempt: 2 });
+    await press(() => $('#mic', HTMLButtonElement).click());
+    // the log stays to be saved after the microphone is off
+    await press(() => $('#save-log', HTMLButtonElement).click());
+    expect(saved.map(({ name }) => name)).toEqual(['voice-modem-log-2026-12-20-110507.txt']);
+    const lines = saved[0]?.text.split('\n') ?? [];
+    expect(lines[0]).toBe('Voice Modem: the log of the link, saved 2026-12-20 11:05:07');
+    expect(lines.slice(1, -1).map((line) => line.slice(27))).toEqual([
+      expect.stringMatching(/^microphone on: 48000 Hz, speed by the channel, two-way, voice, not sealed; /),
+      'heard frame R1 data #0 of 9, 9 bytes; +4.2 dB, +0.0 Hz',
+      'text received from 7: 6 characters; +4.2 dB',
+      'text 1 queued: 5 characters',
+      'text 1: no acknowledgement, attempt 2',
+      'microphone off',
+    ]);
+    expect(lines[2]?.slice(0, 25)).toBe('11:05:07.000       2.50 s');
+    expect(saved[0]?.text).not.toMatch(/секрет|тайна/);
   });
 
   it('says when a message was heard but not read', async () => {

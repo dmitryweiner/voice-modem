@@ -398,6 +398,53 @@ planned, with these decisions:
 That completes stage 5. Stage 6 (presets) is next; it tunes each kind of
 channel from field measurements, so it waits for those.
 
+### After stage 5: the first field test of files (2026-12-20)
+
+The author's field test of stage 5 between a MacBook and an Android phone:
+texts went both ways, files did not (one stood still, the other fell from
+R3 to R1 with nothing acknowledged). What was done about it, one PR each:
+
+- **The channel probe** (#14, `probe.html`, `scripts/probe.mjs`,
+  `modem-cli decode --frames`): the two devices recorded each other's test
+  signal. The channel was not the cause: a flat band, no noise suppression
+  or automatic gain, no lost samples, clocks within 2 ppm, the receiver on
+  the phone 57 times real time; the room limits it (at the phone the
+  direct sound is only 1–3 dB above the reflections), as the room model
+  says. Full R3 and F1 frames came through both ways.
+- **The screen held on while the microphone is** (#15): the phone's
+  screen had gone dark during a transfer.
+- **The log of the link** (#16): every frame heard and sent, saved from the
+  page.
+
+With those, three transfers of 17 KB were all delivered, at the speeds the
+simulation gives (1 kbit/s in F1, 2 kbit/s in F2), and the logs showed
+what is left (`docs/measurements.md`, "With the screen held on"):
+
+1. **F2 is advised where it does not always hold.** The advice names F2
+   from 11 dB on the carriers of F1 frames; at a header SNR of 6–7 dB both
+   F2 frames of a transfer went unanswered, each costing the frame, the
+   wait and a minute barred in F1 (57 s of 186). At 8–9 dB all arrived.
+   This is the next piece of work, before stage 6. Leads, to be told apart
+   in `modem-sim` first (AGENTS.md, "Finding out why…"):
+   - the phone's own sound grows by 1–1.5 dB over the first second of a
+     playing (the probe), while an F2 frame starts with its training: the
+     sixteen points need the level the pilots last saw, and
+     `examples/long.rs` shows a level drifting by ±6 dB ruins long F2
+     frames (F1 does not mind). If that is it: follow the common gain of
+     the pilots symbol by symbol in `ofdm.rs`, as the phase is followed;
+   - the threshold of `advise` in `link.rs` (11 dB, 3 dB above white noise
+     and 5 above the simulated room) may be too close for a real room:
+     what F1's carriers read against what F2 then needs, over the air;
+   - the receiving side's log tells how a lost F2 frame was heard (its
+     carriers SNR, which block failed): the next field test saves the logs
+     of both devices.
+2. After a frame lost in R1 the station stays in R1 for a minute whatever
+   the advice: `MODE_BAR` bars the failed rung and all above it. A loss in
+   the slowest mode says little about the faster ones once acknowledgements
+   come back.
+3. A chunk cut for F2 and cut again for F1 after a loss leaves its last
+   bytes (3 here) to a frame of their own: an exchange of 4 s.
+
 Left open by stage 5: a file is sealed chunk by chunk, which in R1 halves
 what a frame carries; nothing guards against a sealed message recorded and
 played again; the password is not stored (a bother after every reload, if

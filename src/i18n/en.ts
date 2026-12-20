@@ -47,6 +47,9 @@ export const en = {
   send: 'Send',
   hello: 'Say hello',
   clear: 'Clear',
+  saveLog: 'Log',
+  saveLogHint:
+    'Save the log of the link: every frame heard and sent, with how well; what became of texts and files. Without their words and names.',
   resend: 'Send again',
   cancel: 'Cancel',
   received: 'Received',

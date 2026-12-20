@@ -17,6 +17,7 @@ use crate::files::{
 use crate::fountain::symbols_for;
 use crate::frame::{Kind, Mode};
 use crate::link::{GAP, Heard, Link, LinkConfig, LinkEvent, SendError};
+use crate::log;
 use crate::resample::Resampler;
 use crate::rx::{Receiver, RxEvent, RxStats};
 use crate::seal::Seal;
@@ -158,6 +159,9 @@ pub enum Event {
     TxRequest,
     /// Data frames go out in this mode from now on.
     TxMode { mode: Mode },
+    /// After `set_log(true)`: a frame heard or sent, as a line of a log of
+    /// the link that starts with the time of the core in seconds (`log.rs`).
+    Log { text: String },
 }
 
 pub struct Modem {
@@ -176,6 +180,8 @@ pub struct Modem {
     clock: u64,
     tx: VecDeque<f32>,
     events: VecDeque<Event>,
+    /// Frames heard and sent are told as `Event::Log`.
+    log: bool,
 }
 
 impl Modem {
@@ -229,7 +235,14 @@ impl Modem {
             clock: 0,
             tx: VecDeque::new(),
             events: VecDeque::new(),
+            log: false,
         })
+    }
+
+    /// True: from now on every frame heard or sent is also told as a line of
+    /// a log of the link (`Event::Log`), to find out what happened on a channel.
+    pub fn set_log(&mut self, on: bool) {
+        self.log = on;
     }
 
     /// Queues a text; its fate is reported in events under the returned id.
@@ -347,10 +360,14 @@ impl Modem {
             match event {
                 RxEvent::Frame {
                     frame,
+                    mode,
                     stats,
                     missing,
-                    ..
                 } => {
+                    self.note(|| {
+                        let frame = log::frame(&frame, mode, stats.carriers_snr_db, missing);
+                        format!("heard {frame}; {}", log::heard(stats))
+                    });
                     let heard = Heard {
                         snr_db: stats.snr_db,
                         carriers_snr_db: stats.carriers_snr_db,
@@ -359,8 +376,26 @@ impl Modem {
                     self.link.on_frame(&frame, heard, self.clock);
                     self.take_link_events(Some(stats));
                 }
-                RxEvent::Damaged { stats, .. } | RxEvent::Unreadable { stats } => {
-                    self.events.push_back(Event::FrameLost { stats })
+                RxEvent::Damaged {
+                    station,
+                    seq,
+                    mode,
+                    stats,
+                } => {
+                    self.note(|| {
+                        let frame = log::damaged(station, seq, mode, stats);
+                        format!("heard {frame}; {}", log::heard(stats))
+                    });
+                    self.events.push_back(Event::FrameLost { stats });
+                }
+                RxEvent::Unreadable { stats } => {
+                    self.note(|| {
+                        format!(
+                            "heard a preamble, the header unreadable; {}",
+                            log::heard(stats)
+                        )
+                    });
+                    self.events.push_back(Event::FrameLost { stats });
                 }
             }
         }
@@ -450,8 +485,14 @@ impl Modem {
                     ..self.tx_config
                 }
             };
-            let samples = encode_frame(frame, self.link.tx_mode(), &config)
+            let mode = self.link.tx_mode();
+            let samples = encode_frame(frame, mode, &config)
                 .expect("the link layer keeps frames within the limit");
+            let at = self.clock + burst.len() as u64;
+            self.note_at(at, || {
+                let seconds = samples.len() as f32 / SAMPLE_RATE as f32;
+                format!("sent {}, {seconds:.1} s", log::frame(frame, mode, None, 0))
+            });
             burst.extend(samples);
             // The pause also pushes the end of the frame out of the resampler.
             burst.resize(burst.len() + GAP as usize, 0.0);
@@ -466,6 +507,21 @@ impl Modem {
                 self.tx.extend(converted);
             }
             None => self.tx.extend(burst),
+        }
+    }
+
+    /// After `set_log(true)`, a line of the log of the link, at the time of the core.
+    fn note(&mut self, line: impl FnOnce() -> String) {
+        self.note_at(self.clock, line);
+    }
+
+    /// A line of the log at `at` samples of the core.
+    fn note_at(&mut self, at: u64, line: impl FnOnce() -> String) {
+        if self.log {
+            let seconds = at as f64 / f64::from(SAMPLE_RATE);
+            self.events.push_back(Event::Log {
+                text: format!("{seconds:9.2} s  {}", line()),
+            });
         }
     }
 
@@ -615,6 +671,66 @@ mod tests {
                 }
             })
             .collect()
+    }
+
+    /// The lines of the log of the link among the events.
+    fn log_lines(modem: &mut Modem) -> Vec<String> {
+        all_events(modem)
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::Log { text } => Some(text),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_log_tells_every_frame_sent_and_heard_when_asked_for() {
+        let logged = |station: u16| {
+            let mut modem = modem(station);
+            modem.set_log(true);
+            modem
+        };
+        let (mut alice, mut bob) = (logged(1), logged(2));
+        alice.send_text("hello").unwrap();
+        run(&mut [&mut alice, &mut bob], 8.0);
+        let (at_alice, at_bob) = (log_lines(&mut alice), log_lines(&mut bob));
+        assert_eq!(at_alice.len(), 2, "{at_alice:?}");
+        assert!(
+            at_alice[0].contains(" s  sent frame R1 data #0 of 1, 5 bytes, 2."),
+            "{at_alice:?}"
+        );
+        assert!(
+            at_alice[1].contains(" s  heard frame R1 acknowledgement #0 of 1: advice "),
+            "{at_alice:?}"
+        );
+        assert_eq!(at_bob.len(), 2, "{at_bob:?}");
+        assert!(
+            at_bob[0].contains(" s  heard frame R1 data #0 of 1, 5 bytes; +"),
+            "{at_bob:?}"
+        );
+        assert!(
+            at_bob[1].contains(" s  sent frame R1 acknowledgement #0 of 1: advice "),
+            "{at_bob:?}"
+        );
+        // the time of the core: the acknowledgement comes after the frame
+        let seconds = |line: &str| {
+            line.trim_start()
+                .split(' ')
+                .next()
+                .unwrap()
+                .parse::<f32>()
+                .unwrap()
+        };
+        assert!(seconds(&at_bob[1]) > seconds(&at_bob[0]), "{at_bob:?}");
+        // without asking, nothing of it
+        let (mut alice, mut bob) = (modem(1), modem(2));
+        alice.send_text("hello").unwrap();
+        run(&mut [&mut alice, &mut bob], 8.0);
+        assert_eq!(
+            (log_lines(&mut alice), log_lines(&mut bob)),
+            (vec![], vec![])
+        );
     }
 
     #[test]

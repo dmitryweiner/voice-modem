@@ -6,13 +6,13 @@ use std::fmt::Write as _;
 use std::fs;
 
 use modem_core::files::{FileEvent, Files};
-use modem_core::frame::blocks;
 use modem_core::link::{Heard, Link, LinkConfig, LinkEvent};
+use modem_core::log;
 use modem_core::rx::seconds;
 use modem_core::seal::Seal;
 use modem_core::{
-    CommandError, Config, Event, Frame, Kind, Mode, Modem, Receiver, RxEvent, RxStats, SAMPLE_RATE,
-    TxConfig, VERSION,
+    CommandError, Config, Event, Mode, Modem, Receiver, RxEvent, RxStats, SAMPLE_RATE, TxConfig,
+    VERSION,
 };
 use modem_sim::{Awgn, BandPass, Chain, Channel, Clip, ClockOffset, FreqShift, rms};
 
@@ -342,33 +342,6 @@ pub fn decode(samples: &[f32]) -> Decoded {
     decode_with(samples, None, false)
 }
 
-/// How a frame was heard, for the list of frames: what it is and what of it arrived.
-fn describe(frame: &Frame, mode: Mode, stats: RxStats, missing: usize) -> String {
-    let kind = match frame.kind {
-        Kind::Data => "data",
-        Kind::Ack { .. } => "acknowledgement",
-        Kind::Broadcast => "broadcast",
-    };
-    let mut line = format!(
-        "frame {mode:?} {kind} #{} of {}, {} bytes",
-        frame.seq,
-        frame.station,
-        frame.payload.len()
-    );
-    // The payload holds the blocks that arrived; the damaged ones came after them.
-    let blocks = blocks(mode, frame.payload.len()).len() + missing;
-    if blocks > 1 && missing == 0 {
-        line += &format!(" in {blocks} blocks");
-    }
-    if let Some(snr) = stats.carriers_snr_db {
-        line += &format!(", carriers {snr:+.1} dB");
-    }
-    if missing > 0 {
-        line += &format!("; {missing} of {blocks} blocks damaged");
-    }
-    line
-}
-
 /// What is heard in the samples, sealed messages opened with the password;
 /// with `frames` every frame is listed as well.
 pub fn decode_with(samples: &[f32], password: Option<&str>, frames: bool) -> Decoded {
@@ -414,7 +387,10 @@ pub fn decode_with(samples: &[f32], password: Option<&str>, frames: bool) -> Dec
                     missing: u8::try_from(missing).unwrap_or(u8::MAX),
                 };
                 if frames {
-                    line(stats, &describe(&frame, mode, stats, missing));
+                    line(
+                        stats,
+                        &log::frame(&frame, mode, stats.carriers_snr_db, missing),
+                    );
                 } else if missing > 0 {
                     line(stats, "(the end of a frame is damaged)");
                 }
@@ -457,18 +433,7 @@ pub fn decode_with(samples: &[f32], password: Option<&str>, frames: bool) -> Dec
                 seq,
                 mode,
                 stats,
-            } if frames => {
-                let carriers = stats
-                    .carriers_snr_db
-                    .map(|snr| format!(", carriers {snr:+.1} dB"))
-                    .unwrap_or_default();
-                line(
-                    stats,
-                    &format!(
-                        "frame {mode:?} #{seq} of {station}: the first block damaged{carriers}"
-                    ),
-                );
-            }
+            } if frames => line(stats, &log::damaged(station, seq, mode, stats)),
             RxEvent::Damaged { stats, .. } | RxEvent::Unreadable { stats } => {
                 line(stats, "(unreadable frame)")
             }

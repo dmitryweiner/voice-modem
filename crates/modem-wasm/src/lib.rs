@@ -45,6 +45,8 @@ pub struct ModemEvent {
     /// "frameLost": something was transmitted nearby but could not be read.
     /// "txRequest": push-to-talk — press the button and call `pttPressed`.
     /// "txMode": data frames go out in the mode number `mode` from now on.
+    /// "log": after `setLog(true)`, a frame heard or sent as a line of a log
+    /// of the link, in `text`.
     pub kind: String,
     pub text: String,
     /// The id `sendText` returned; for the file events, the id `sendFile`
@@ -204,6 +206,10 @@ impl From<Event> for ModemEvent {
                 ..Self::of("fileSent")
             },
             Event::FrameLost { stats } => Self::heard("frameLost", stats),
+            Event::Log { text } => Self {
+                text,
+                ..Self::of("log")
+            },
             Event::TxRequest => Self::of("txRequest"),
             Event::TxMode { mode } => Self {
                 mode: mode.id(),
@@ -305,6 +311,12 @@ impl Modem {
         )
         .map(Modem)
         .map_err(|message| JsError::new(&message))
+    }
+
+    /// True: from now on every frame heard or sent is also told as a "log" event.
+    #[wasm_bindgen(js_name = setLog)]
+    pub fn set_log(&mut self, on: bool) {
+        self.0.set_log(on);
     }
 
     /// Queues a text; its fate is reported in events under the returned id.
@@ -486,6 +498,29 @@ mod tests {
             ("txMode", 1, 125.0)
         );
         assert!(at_alice.next().is_none());
+    }
+
+    #[test]
+    fn frames_are_logged_when_asked_for() {
+        let (mut alice, mut bob) = (modem(1), modem(2));
+        alice.set_log(true);
+        send_text(&mut alice.0, "logged").unwrap();
+        run(&mut alice, &mut bob, 8);
+        let logged: Vec<String> = kinds(&mut alice)
+            .into_iter()
+            .filter(|(kind, ..)| kind == "log")
+            .map(|(_, text, _)| text)
+            .collect();
+        assert_eq!(logged.len(), 2, "{logged:?}");
+        assert!(
+            logged[0].contains("  sent frame R1 data #0 of 1, "),
+            "{logged:?}"
+        );
+        assert!(
+            logged[1].contains("  heard frame R1 acknowledgement #0 of 1: advice "),
+            "{logged:?}"
+        );
+        assert!(kinds(&mut bob).iter().all(|(kind, ..)| kind != "log"));
     }
 
     #[test]

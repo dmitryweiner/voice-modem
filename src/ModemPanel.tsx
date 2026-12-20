@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { audioErrorKind, type AudioErrorKind, type AudioSession, type StartAudio } from './audio/engine';
+import { characters, FieldLog, logFileName } from './fieldLog';
 import { CLIP_LEVEL, SILENT, type Meter } from './audio/meter';
 import type { Messages } from './i18n';
 import { MAX_NAME_LENGTH } from './storage';
@@ -12,6 +13,10 @@ export interface ModemPanelProps {
   startAudio: StartAudio;
   /** Makes an address a received file can be saved from. */
   fileUrl: (bytes: Uint8Array) => string;
+  /** Gives the user a file to save: the log of the link. */
+  saveFile: (name: string, bytes: Uint8Array) => void;
+  /** The time of day, for the log of the link. */
+  now: () => Date;
   /** False until the core has loaded: the microphone cannot be turned on. */
   coreReady: boolean;
   /** The name of the station and whether it is a push-to-talk radio; they take effect when the microphone is turned on. */
@@ -79,6 +84,22 @@ const SLOW_FILE = 600;
 const METER_INTERVAL = 50;
 
 const encoder = new TextEncoder();
+
+/** A setting of the microphone as the browser applied it: on, off, unknown, or what the browser says (echo cancellation may be "remote-only"). */
+const onOff = (value: unknown) => (value === true ? 'on' : value === false ? 'off' : typeof value === 'string' ? value : 'unknown');
+
+/** The first line of the log for a modem that has started: the station and the audio device. */
+function startNote(session: AudioSession, station: StationOptions): string {
+  const { settings, baseLatency, outputLatency } = session.info();
+  const speed = station.mode === null ? 'by the channel' : `${MODE_BIT_RATES[station.mode] ?? station.mode} bit/s`;
+  return [
+    `microphone on: ${session.sampleRate} Hz, speed ${speed}, ${station.oneWay ? 'one way' : 'two-way'}, ` +
+      `${station.manualPtt ? 'push-to-talk' : 'voice'}, ${station.password === '' ? 'not sealed' : 'sealed'}`,
+    `echo cancellation ${onOff(settings.echoCancellation)}, noise suppression ${onOff(settings.noiseSuppression)}, ` +
+      `auto gain ${onOff(settings.autoGainControl)}, latency ${Math.round((baseLatency + outputLatency) * 1000)} ms`,
+    navigator.userAgent,
+  ].join('; ');
+}
 
 function errorText(t: Messages, kind: AudioErrorKind): string {
   return { denied: t.micDenied, noDevice: t.micNoDevice, unsupported: t.micUnsupported, failed: t.micFailed }[kind];
@@ -245,8 +266,12 @@ function FeedItem({ t, item, onResend, onCancel }: FeedItemProps) {
  * The modem on the page: the station settings, the microphone switch, the
  * input meter, the messages and files, the text and the file to send.
  */
-export function ModemPanel({ t, core, startAudio, fileUrl, coreReady, station, onStationChange }: ModemPanelProps) {
+export function ModemPanel({ t, core, startAudio, fileUrl, saveFile, now, coreReady, station, onStationChange }: ModemPanelProps) {
   const [link, setLink] = useState<Link>({ status: 'off' });
+  /** The log of the link: kept from one start of the modem to the next, until the page goes. */
+  const [log] = useState(() => new FieldLog());
+  /** There is a log to save: the microphone was turned on. */
+  const [logged, setLogged] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
   const [transmitting, setTransmitting] = useState(false);
   /** Push-to-talk: the modem waits for the button. */
@@ -278,6 +303,7 @@ export function ModemPanel({ t, core, startAudio, fileUrl, coreReady, station, o
     const updateFile = (id: number, change: Partial<FileItem>) =>
       setItems((list) => list.map((item) => (isFile(item, id) && isLive(item) ? { ...item, ...change } : item)));
     return core.onEvent((event) => {
+      log.event(now(), event);
       const key = nextKey.current++;
       switch (event.kind) {
         case 'fileOffer': {
@@ -356,7 +382,7 @@ export function ModemPanel({ t, core, startAudio, fileUrl, coreReady, station, o
           break;
       }
     });
-  }, [core, fileUrl]);
+  }, [core, fileUrl, log, now]);
 
   useEffect(
     () => () => {
@@ -402,14 +428,19 @@ export function ModemPanel({ t, core, startAudio, fileUrl, coreReady, station, o
         oneWay: station.oneWay,
         sealed: station.password !== '',
       });
+      log.note(now(), startNote(session, station));
+      setLogged(true);
     } catch (error) {
       session?.stop();
       // The audio device started but the modem did not: not the browser's fault.
-      setLink({ status: 'error', kind: session ? 'failed' : audioErrorKind(error) });
+      const kind = session ? 'failed' : audioErrorKind(error);
+      log.note(now(), `the microphone did not start: ${kind}`);
+      setLink({ status: 'error', kind });
     }
   };
 
   const turnOff = () => {
+    log.note(now(), 'microphone off');
     running.current?.stop();
     running.current = null;
     void core.stop().catch(() => {});
@@ -433,6 +464,7 @@ export function ModemPanel({ t, core, startAudio, fileUrl, coreReady, station, o
     setSendFailed(null);
     try {
       const { id } = await core.sendText(message);
+      log.note(now(), `text ${id} queued: ${characters(message)} characters`);
       const item: Item = { key: nextKey.current++, kind: 'sent', run: run.current, id, text: message, status: 'sending', attempt: 1 };
       setItems((list) => [...list.filter((other) => other.key !== replaces), item]);
       return true;
@@ -449,6 +481,7 @@ export function ModemPanel({ t, core, startAudio, fileUrl, coreReady, station, o
     const broadcast = link.status === 'on' && link.oneWay;
     try {
       const { id, seconds } = await core.sendFile(name, bytes);
+      log.note(now(), `file ${id} queued: ${bytes.length} bytes, about ${seconds} s${broadcast ? ', broadcast' : ''}`);
       const item: Item = {
         key: nextKey.current++,
         kind: 'file',
@@ -490,6 +523,7 @@ export function ModemPanel({ t, core, startAudio, fileUrl, coreReady, station, o
     } catch {
       return;
     }
+    log.note(now(), `file ${id} accepted`);
     setItems((list) =>
       list.map((item) => (item.key === key && item.kind === 'file' && item.status === 'offered' ? { ...item, status: 'moving' } : item)),
     );
@@ -502,6 +536,7 @@ export function ModemPanel({ t, core, startAudio, fileUrl, coreReady, station, o
     } catch {
       return;
     }
+    log.note(now(), `file ${id} given up`);
     setItems((list) =>
       list.map((item) => (item.key === key && item.kind === 'file' && isLive(item) ? { ...item, status: 'cancelled' } : item)),
     );
@@ -514,6 +549,7 @@ export function ModemPanel({ t, core, startAudio, fileUrl, coreReady, station, o
     } catch {
       return;
     }
+    log.note(now(), `text ${id} taken back`);
     setItems((list) =>
       list.map((item) => (item.key === key && item.kind === 'sent' && item.status === 'sending' ? { ...item, status: 'cancelled' } : item)),
     );
@@ -603,7 +639,15 @@ export function ModemPanel({ t, core, startAudio, fileUrl, coreReady, station, o
               <small id="speed">{t.bitRate(bitRate)}</small>
               {link.sealed && <small id="sealing">{t.sealing}</small>}
             </div>
-            <button id="hello" type="button" className="secondary" onClick={() => void core.hello().catch(() => {})}>
+            <button
+              id="hello"
+              type="button"
+              className="secondary"
+              onClick={() => {
+                log.note(now(), 'greeting queued');
+                void core.hello().catch(() => {});
+              }}
+            >
               {t.hello}
             </button>
             <button id="mic" type="button" className="secondary" onClick={turnOff}>
@@ -633,6 +677,20 @@ export function ModemPanel({ t, core, startAudio, fileUrl, coreReady, station, o
 
       <div className="feed-head">
         <h2>{t.messages}</h2>
+        {logged && (
+          <button
+            id="save-log"
+            type="button"
+            className="secondary"
+            title={t.saveLogHint}
+            onClick={() => {
+              const at = now();
+              saveFile(logFileName(at), encoder.encode(log.text(at)));
+            }}
+          >
+            {t.saveLog}
+          </button>
+        )}
         {items.length > 0 && (
           <button id="clear" type="button" className="secondary" onClick={() => setItems([])}>
             {t.clear}
