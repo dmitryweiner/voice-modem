@@ -305,8 +305,9 @@ The build of `main` after stage 5, a MacBook Pro and an Android phone
 | phone → laptop | delivered                 | 16.6 KB (.docx): up to 2800 bit/s (F2), then down to 1400 (F1); stood still at 18% |
 | laptop → phone | delivered, 250 bit/s (R3) | 85 KB (.pdf): from 250 bit/s down to 125 and 62.5, nothing acknowledged            |
 
-- The screen of the phone went dark once during a transfer. The app keeps no
-  wake lock, and a phone may stop a page whose screen is off.
+- The screen of the phone went dark once during a transfer. The app kept no
+  wake lock, and a phone may stop a page whose screen is off (it holds the
+  screen on now).
 - The screens tell the speed and the progress, not why a frame was lost:
   what each side heard was not recorded. The channel probe (next section)
   was made to find out.
@@ -409,8 +410,9 @@ The devices of the test above, as they stood then:
 - So the losses of the field test are not the channel's: a full R3 frame
   and a full F1 frame came through the same air from the laptop to the
   phone. Suspects in the app: the screen going dark, the turns of the
-  link. To see them, the app is to
-  keep a log of the link that the device can save.
+  link. The app now holds the screen on and keeps a log of the link that
+  the device can save; with them the transfers went through (the section
+  "With the screen held on" above).
 
 ## Long frames and what a sound system may do to them (2026-12-20)
 

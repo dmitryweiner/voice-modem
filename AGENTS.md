@@ -22,7 +22,11 @@ The shared conventions behind this setup are in `~/projects/CLAUDE.md` and
   two-way link with offer, consent, cancelling and going on after a break;
   several blocks per frame under one acknowledgement; packed texts and
   deflated files; broadcast in a fountain code for one-way stations;
-  sealing by a shared password) are done. Stage 6 (presets) is next.
+  sealing by a shared password) are done. After the first field test of
+  files came the channel probe, the screen held on and the log of the
+  link; next is **F2 in a real room** (advised where it does not always
+  hold; leads and smaller items in PLAN.md, "After stage 5"), then stage 6
+  (presets).
 
 ## Commands
 
