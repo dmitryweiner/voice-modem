@@ -320,8 +320,39 @@ the phone to the laptop in about 3 minutes**, half a metre apart — about
 of several blocks per frame). In the first test the same direction stood
 still after 18%. The log was not saved.
 
-Not tried yet with this build: from the laptop to the phone, and farther
-apart.
+Then three transfers of the same file (16 983 bytes, a .docx that does not
+deflate) with the log of the link saved by the sender, half a metre apart:
+
+| Transfer          | Header SNR of the acknowledgements | Time  | Net speed   | Frames lost    |
+| ----------------- | ---------------------------------- | ----- | ----------- | -------------- |
+| phone → laptop, 1 | +7.6 … +9.7 dB                     | 129 s | 1.05 kbit/s | none           |
+| phone → laptop, 2 | +6.0 … +7.2 dB                     | 186 s | 0.73 kbit/s | 2 frames of F2 |
+| laptop → phone    | +9.4 … +11.7 dB                    | 133 s | 1.02 kbit/s | none           |
+
+- **Every transfer was delivered**, none stood still. The station climbed
+  R1 → R2 → R3 → F1 one step per frame and went to F2 when the advice said
+  so. Between frames it lost what the tables of simulation say: an F1
+  frame of 2046 bytes and its acknowledgement took 16 s (1032 bit/s net in
+  the table), an F2 frame of 4092 bytes 16 s (2067 bit/s).
+- **F2 is advised where it does not always hold.** In the second transfer
+  both frames of F2 went unanswered (the header of the acknowledgements
+  read +6 … +7 dB) and the advice, from the carriers of F1 frames (11 dB
+  or more), named F2 again a minute later. Each loss cost the frame, the
+  wait, and a minute in F1: 57 s of the 186. In the first transfer, 1.5–2
+  dB better, all three frames of F2 arrived; so did the one from the
+  laptop. Leads: the phone's own sound grows by 1–1.5 dB in the first
+  second of a playing (the probe), where an F2 frame has its training;
+  the threshold of 11 dB is 3 dB above where F2 stops in white noise and
+  5 dB above the simulated room.
+- Smaller costs seen in the log: after one text went unanswered in R1
+  (the laptop was not listening yet), the station stayed in R1 for a
+  minute however good the advice (`MODE_BAR` bars a failed rung and all
+  above it); when an F2 chunk was cut again for F1, its last 3 bytes went
+  in a frame of their own, a full exchange of 4 s.
+- The receiving side's logs were not saved, so how the lost F2 frames
+  were heard is not known.
+
+Not tried yet with this build: farther apart than half a metre.
 
 ## The channel probe (2026-12-20)
 
