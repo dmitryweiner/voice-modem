@@ -16,6 +16,8 @@ export interface CoreModem {
   fileSeconds(size: number): number;
   hello(): void;
   pttPressed(): void;
+  /** True: every frame heard or sent is also told as a "log" event. */
+  setLog(on: boolean): void;
   /** Takes back a text that is not delivered yet; false when it is no longer waiting. */
   cancel(id: number): boolean;
   pushRx(samples: Float32Array): void;
@@ -89,6 +91,8 @@ function toEvent(event: CoreModemEvent): CoreEvent | null {
       return { kind, mode, bitRate };
     case 'txRequest':
       return { kind };
+    case 'log':
+      return { kind, text };
     case 'fileOffer':
       return { kind, id, name: text, size, station };
     case 'fileProgress':
@@ -184,6 +188,8 @@ export function createSession(
           // most significant byte first
           entropy: Uint8Array.from([random(), random()].flatMap((n) => [n >>> 24, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff])),
         });
+        // The page keeps a log of the link: what was heard and sent, frame by frame.
+        modem.setLog(true);
         sampleRate = message.sampleRate;
         audio = message.port;
         audio.onmessage = (event: MessageEvent<unknown>) => onAudio(event.data);

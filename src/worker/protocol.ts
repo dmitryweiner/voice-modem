@@ -46,7 +46,9 @@ export type CoreEvent =
   /** Sound of this length has gone to the speaker. */
   | { kind: 'txStart'; seconds: number }
   /** The last sample has been played. */
-  | { kind: 'txEnd' };
+  | { kind: 'txEnd' }
+  /** A frame heard or sent, as a line of the log of the link: the time of the core in seconds first. */
+  | { kind: 'log'; text: string };
 
 export interface StationOptions {
   /** The name or callsign sent in a greeting. */
@@ -180,6 +182,8 @@ function isCoreEvent(value: unknown): value is CoreEvent {
     case 'txRequest':
     case 'txEnd':
       return true;
+    case 'log':
+      return typeof value.text === 'string';
     default:
       return false;
   }

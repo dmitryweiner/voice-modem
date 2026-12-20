@@ -33,6 +33,8 @@ class FakeModem implements CoreModem {
   files: [string, Uint8Array][] = [];
   calls: (string | [string, number])[] = [];
   freed = false;
+  /** Frames heard and sent are told as "log" events. */
+  logging = false;
   /** Samples the modem wants played; the test sets it. */
   pending = 0;
   constructor(readonly options: ModemOptions) {}
@@ -63,6 +65,9 @@ class FakeModem implements CoreModem {
   }
   hello() {
     this.calls.push('hello');
+  }
+  setLog(on: boolean) {
+    this.logging = on;
   }
   pttPressed() {
     this.calls.push('ptt');
@@ -150,7 +155,12 @@ function idleSession(core: Promise<Core> = Promise.resolve(fakeCore().core)) {
   return { out, handle: createSession(core, (reply) => out.push(reply), counter()) };
 }
 
-const events = (out: WorkerOut[]): CoreEvent[] => out.flatMap((reply) => (reply.type === 'event' ? [reply.event] : []));
+/** The events of a session, without the lines of the log of the link. */
+const events = (out: WorkerOut[]): CoreEvent[] =>
+  out.flatMap((reply) => (reply.type === 'event' && reply.event.kind !== 'log' ? [reply.event] : []));
+/** The lines of the log of the link. */
+const logged = (out: WorkerOut[]): string[] =>
+  out.flatMap((reply) => (reply.type === 'event' && reply.event.kind === 'log' ? [reply.event.text] : []));
 
 describe('protocol', () => {
   it('recognises requests', () => {
@@ -221,6 +231,7 @@ describe('protocol', () => {
       { type: 'event', event: { kind: 'fileHeard', id: 1, name: 'a.txt', size: 5, station: 7 } },
       { type: 'event', event: { kind: 'fileCast', id: 1, symbols: 3, needed: 2 } },
       { type: 'event', event: { kind: 'fileSent', id: 1 } },
+      { type: 'event', event: { kind: 'log', text: '    1.00 s  sent frame R1 data #0 of 7, 5 bytes, 2.5 s' } },
     ];
     for (const reply of good) expect({ reply, ok: isWorkerOut(reply) }).toEqual({ reply, ok: true });
     const bad = [
@@ -238,6 +249,7 @@ describe('protocol', () => {
       { type: 'event', event: { kind: 'fileReceived', id: 1, name: 'a.txt', bytes: [1] } },
       { type: 'event', event: { kind: 'fileDelivered' } },
       { type: 'event', event: { kind: 'fileHeard', id: 1, name: 'a.txt', size: 5 } },
+      { type: 'event', event: { kind: 'log' } },
       { type: 'event', event: { kind: 'fileCast', id: 1, symbols: 3 } },
       { type: 'event', event: { kind: 'unknown' } },
       { type: 'event' },
@@ -274,6 +286,8 @@ describe('session', () => {
       seed: 0x12345679,
       entropy: Uint8Array.from([0x12, 0x34, 0x56, 0x7a, 0x12, 0x34, 0x56, 0x7b]),
     });
+    // the page keeps a log of the link
+    expect(modem.logging).toBe(true);
   });
 
   it('reports a sample rate the core refuses', async () => {
@@ -301,8 +315,10 @@ describe('session', () => {
       coreEvent({ kind: 'frameLost', snrDb: -5, freqOffsetHz: 3 }),
       coreEvent({ kind: 'txMode', mode: 2, bitRate: 250 }),
       coreEvent({ kind: 'txRequest' }),
+      coreEvent({ kind: 'log', text: '   12.34 s  heard frame R1 data #0 of 9, 5 bytes; +3.0 dB, +0.1 Hz' }),
     );
     audio.hear(block);
+    expect(logged(out)).toEqual(['   12.34 s  heard frame R1 data #0 of 9, 5 bytes; +3.0 dB, +0.1 Hz']);
     expect(events(out)).toEqual([
       { kind: 'message', text: 'hi', station: 9, snrDb: 12, freqOffsetHz: -1, sealed: true },
       { kind: 'unopened', station: 8, snrDb: 11, freqOffsetHz: 2 },
@@ -714,6 +730,15 @@ describe('the WASM core', () => {
       { kind: 'delivered', id: 1 },
       // heard as through a cable: the other side advises the fastest mode, one step up for now
       { kind: 'txMode', mode: 1, bitRate: 125 },
+    ]);
+    // what each heard and sent, frame by frame
+    expect(logged(alice.out)).toEqual([
+      expect.stringMatching(/^ +[\d.]+ s {2}sent frame R1 data #0 of 100, \d+ bytes, 3\.\d s$/),
+      expect.stringMatching(/^ +[\d.]+ s {2}heard frame R1 acknowledgement #0 of 100: advice F1; \+[\d.]+ dB, [-+][\d.]+ Hz$/),
+    ]);
+    expect(logged(bob.out)).toEqual([
+      expect.stringMatching(/^ +[\d.]+ s {2}heard frame R1 data #0 of 100, \d+ bytes; \+[\d.]+ dB, [-+][\d.]+ Hz$/),
+      expect.stringMatching(/^ +[\d.]+ s {2}sent frame R1 acknowledgement #0 of 100: advice F1, 1\.\d s$/),
     ]);
     await alice.handle({ type: 'stop', jobId: 4 });
     await bob.handle({ type: 'stop', jobId: 5 });

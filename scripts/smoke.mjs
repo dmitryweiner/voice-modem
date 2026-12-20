@@ -124,6 +124,16 @@ try {
     const box = await page.locator('.feed-box').boundingBox();
     check(box !== null && box.height >= 150, `the message box is ${box?.height}px tall`);
     if (shots) await page.screenshot({ path: 'shots/phone-receiving.png', fullPage: true });
+    // the log of the link: the frames the core heard, what the page made of them, not the words
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#save-log')]);
+    check(/^voice-modem-log-\d{4}-\d\d-\d\d-\d{6}\.txt$/.test(download.suggestedFilename()), `the log is ${download.suggestedFilename()}`);
+    const log = readFileSync(await download.path(), 'utf8');
+    check(
+      log.includes(' microphone on: 48000 Hz, ') || log.includes(' microphone on: 44100 Hz, '),
+      'the log does not say the microphone turned on',
+    );
+    check(/ s {2}heard frame R3 broadcast #\d+ of \d+, \d+ bytes; [-+][\d.]+ dB/.test(log), 'the log has no frame the core heard');
+    check(log.includes(' text received from ') && !log.includes(HEARD), 'the log does not tell the text received, or tells its words');
     await context.close();
   });
 
@@ -202,6 +212,9 @@ try {
       await step(`no horizontal scroll on ${name} (${viewport.width}px, ${locale})`, async () => {
         const { page, context } = await app.open({ viewport, locale });
         await coreReady(page);
+        // with the microphone on and something received: every button of the head of the messages
+        await page.click('#mic');
+        await page.locator('#feed .received').first().waitFor({ timeout: 30_000 });
         const width = await page.evaluate(() => document.documentElement.scrollWidth);
         check(width <= viewport.width, `page is ${width}px wide`);
         if (shots) await page.screenshot({ path: `shots/${name}-${locale}.png`, fullPage: true });

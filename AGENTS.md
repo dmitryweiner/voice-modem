@@ -142,7 +142,9 @@ the worker with WASM, audio) → a step in `scripts/smoke.mjs`.
 - `Cargo.toml` — the Rust workspace (the dev profile is optimised: signal
   processing in tests is too slow otherwise).
 - `crates/modem-core` — the modem. `modem.rs` — what the application sees
-  (texts, files, events, samples; the password, one way or two); `link.rs` — the link layer, pure logic on frames
+  (texts, files, events, samples; the password, one way or two; on request
+  a line of a log for every frame heard and sent); `log.rs` — those lines,
+  shared with `modem-cli decode --frames`; `link.rs` — the link layer, pure logic on frames
   and a clock (acknowledgements, repeats, turns, segments and cutting them
   again for a slower mode, greetings, push-to-talk, cancelling, the ladder
   of modes and the advice, the blocks a frame takes and which of them
@@ -176,7 +178,10 @@ the worker with WASM, audio) → a step in `scripts/smoke.mjs`.
   switch, state and speed, input meter, the scrolling box of messages and
   files with their statuses (sealed or not, broadcast as the share sent),
   cancel, resend and clear, the text and the file to send, the offer of a
-  file to accept or decline.
+  file to accept or decline, the log of the link to save.
+- `src/fieldLog.ts` — the log of the link for tests on real channels: the
+  core's lines of every frame and what became of texts and files, with the
+  time of day; lengths and sizes, never words or names.
 - `src/audio/` — `engine.ts` (AudioContext, microphone, wiring, what the
   browser made of them; browser glue), `modem-io.worklet.js` (the AudioWorklet: plain JS, no imports),
   `meter.ts` (peak and spectrum bars). Design: `docs/web-audio.md`.

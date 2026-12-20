@@ -21,6 +21,14 @@ createRoot(root).render(
       startAudio={startAudio}
       // never revoked: the files are small and live as long as the page
       fileUrl={(bytes) => URL.createObjectURL(new Blob([bytes.slice()]))}
+      saveFile={(name, bytes) => {
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([bytes.slice()]));
+        link.download = name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      }}
+      now={() => new Date()}
     />
   </StrictMode>,
 );

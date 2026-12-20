@@ -23,7 +23,11 @@ helps. A one-way station (a radio that only transmits, a recording) sends
 texts once and broadcasts files in a fountain code: whoever listens collects
 any of the symbols, as many as the file has pieces. With a password shared
 by the stations everything they send goes sealed (Argon2id and
-ChaCha20-Poly1305): others hear only that the channel is busy.
+ChaCha20-Poly1305): others hear only that the channel is busy. When
+something does not get through, the log of the link ("Log" above the
+messages) tells every frame heard and sent and how well it was heard, and
+what became of texts and files — without their words or names; save it to
+find out why.
 
 Seven modes from 62.5 to 4200 bit/s, chosen by the modem itself from how well
 the other side hears it: tones for noise, distance and phone codecs, and

@@ -14,6 +14,10 @@ export interface AppProps {
   startAudio: StartAudio;
   /** Makes an address a received file can be saved from (`URL.createObjectURL`). */
   fileUrl: (bytes: Uint8Array) => string;
+  /** Gives the user a file to save, as a download. */
+  saveFile: (name: string, bytes: Uint8Array) => void;
+  /** The time of day, for the log of the link. */
+  now: () => Date;
 }
 
 type CoreState = { status: 'loading' } | { status: 'ready'; version: string } | { status: 'failed' };
@@ -23,7 +27,7 @@ function coreText(t: Messages, core: CoreState): string {
   return core.status === 'failed' ? t.coreFailed : t.coreLoading;
 }
 
-export function App({ storage, languages, core, startAudio, fileUrl }: AppProps) {
+export function App({ storage, languages, core, startAudio, fileUrl, saveFile, now }: AppProps) {
   const [settings, setSettings] = useState<Settings>(() => loadSettings(storage));
   /** Never stored: it lives until the page is closed. */
   const [password, setPassword] = useState('');
@@ -82,6 +86,8 @@ export function App({ storage, languages, core, startAudio, fileUrl }: AppProps)
           core={core}
           startAudio={startAudio}
           fileUrl={fileUrl}
+          saveFile={saveFile}
+          now={now}
           coreReady={coreState.status === 'ready'}
           station={{ name: settings.name, manualPtt: settings.manualPtt, oneWay: settings.oneWay, password, mode: settings.mode }}
           onStationChange={({ password: typed, ...station }) => {
