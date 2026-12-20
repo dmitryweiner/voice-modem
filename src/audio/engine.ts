@@ -5,6 +5,20 @@ import { peak, spectrumBars, type Meter } from './meter';
 
 export type AudioErrorKind = 'denied' | 'noDevice' | 'unsupported' | 'failed';
 
+/** What the browser made of the audio device: for reports from real channels. */
+export interface AudioInfo {
+  /** The microphone as opened: which of the constraints were applied, its rate, its device. */
+  settings: MediaTrackSettings;
+  /** Seconds the context adds to the sound, and the output device after it. */
+  baseLatency: number;
+  outputLatency: number;
+  /** The clock of the sound against the page's: seconds of audio played at that many milliseconds of `performance.now()`. */
+  contextTime: number;
+  performanceTime: number;
+  /** Chrome counts the microphone's frames: all that came and those delivered; the rest were dropped. */
+  frames: { total: number; delivered: number } | null;
+}
+
 /** A running audio device. */
 export interface AudioSession {
   /** Sample rate of the device, Hz. */
@@ -13,7 +27,17 @@ export interface AudioSession {
   port: MessagePort;
   /** The input level and spectrum right now. */
   meter(): Meter;
+  info(): AudioInfo;
   stop(): void;
+}
+
+/** Chrome's counts of the frames of an audio track (`MediaStreamTrack.stats`), which other browsers lack. */
+function frameCounts(track: MediaStreamTrack | undefined): AudioInfo['frames'] {
+  const stats: unknown = track && Reflect.get(track, 'stats');
+  if (typeof stats !== 'object' || stats === null) return null;
+  const total: unknown = Reflect.get(stats, 'totalFrames');
+  const delivered: unknown = Reflect.get(stats, 'deliveredFrames');
+  return typeof total === 'number' && typeof delivered === 'number' ? { total, delivered } : null;
 }
 
 export type StartAudio = () => Promise<AudioSession>;
@@ -67,6 +91,7 @@ export const startAudio: StartAudio = async () => {
     const wave = new Float32Array(analyser.fftSize);
     const bins = new Uint8Array(analyser.frequencyBinCount);
     const binHz = context.sampleRate / analyser.fftSize;
+    const [track] = stream.getAudioTracks();
     return {
       sampleRate: context.sampleRate,
       port: channel.port2,
@@ -74,6 +99,18 @@ export const startAudio: StartAudio = async () => {
         analyser.getFloatTimeDomainData(wave);
         analyser.getByteFrequencyData(bins);
         return { peak: peak(wave), bars: spectrumBars(bins, binHz) };
+      },
+      info() {
+        // Not every browser has these: Safari added the output latency late.
+        const stamp = 'getOutputTimestamp' in context ? context.getOutputTimestamp() : {};
+        return {
+          settings: track?.getSettings() ?? {},
+          baseLatency: context.baseLatency || 0,
+          outputLatency: context.outputLatency || 0,
+          contextTime: stamp.contextTime ?? 0,
+          performanceTime: stamp.performanceTime ?? 0,
+          frames: frameCounts(track),
+        };
       },
       stop: release,
     };

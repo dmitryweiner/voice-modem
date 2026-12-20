@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Channel probe</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, sans-serif;
+        line-height: 1.4;
+      }
+      body {
+        margin: 0 auto;
+        padding: 16px;
+        max-width: 40rem;
+      }
+      label,
+      button {
+        display: block;
+        margin-block: 12px;
+        font-size: 1.1rem;
+      }
+      input {
+        font-size: 1.1rem;
+        inline-size: 100%;
+        box-sizing: border-box;
+      }
+      button {
+        inline-size: 100%;
+        padding-block: 14px;
+      }
+      #status {
+        font-variant-numeric: tabular-nums;
+        white-space: pre-wrap;
+      }
+    </style>
+    <script type="module" src="./src/probe/main.ts"></script>
+  </head>
+  <body>
+    <h1>Channel probe</h1>
+    <ol>
+      <li>Open this page on both devices, put them where they will be used.</li>
+      <li>Start the recording on both.</li>
+      <li>Play the signal on one, wait until it ends (about two minutes), then on the other.</li>
+      <li>Stop and send on both: the recordings go to <code>recordings/</code> on the computer that runs the dev server.</li>
+      <li>Measure the receiver on the phone: the recording goes through the modem worker as fast as the device allows.</li>
+    </ol>
+    <label>This device <input id="label" autocomplete="off" /></label>
+    <button id="start" type="button">Start the recording</button>
+    <button id="play" type="button" disabled>Play the signal</button>
+    <button id="stop" type="button" disabled>Stop and send</button>
+    <button id="measure" type="button" disabled>Measure the receiver</button>
+    <p id="status">Not recording.</p>
+  </body>
+</html>

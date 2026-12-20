@@ -6,3 +6,5 @@ shots/
 target/
 # wasm-pack output, built by `npm run wasm` (and in CI)
 src/wasm/
+# What the channel probe recorded (probe.html, scripts/probe.mjs): large, and private
+recordings/

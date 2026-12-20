@@ -6,12 +6,13 @@ use std::fmt::Write as _;
 use std::fs;
 
 use modem_core::files::{FileEvent, Files};
+use modem_core::frame::blocks;
 use modem_core::link::{Heard, Link, LinkConfig, LinkEvent};
 use modem_core::rx::seconds;
 use modem_core::seal::Seal;
 use modem_core::{
-    CommandError, Config, Event, Mode, Modem, Receiver, RxEvent, RxStats, SAMPLE_RATE, TxConfig,
-    VERSION,
+    CommandError, Config, Event, Frame, Kind, Mode, Modem, Receiver, RxEvent, RxStats, SAMPLE_RATE,
+    TxConfig, VERSION,
 };
 use modem_sim::{Awgn, BandPass, Chain, Channel, Clip, ClockOffset, FreqShift, rms};
 
@@ -20,7 +21,7 @@ modem-cli — the Voice Modem core from the command line
 
   modem-cli encode [<text>...] [--file PATH [--times X]] -o out.wav
                    [--mode r1..r4|f1..f3] [--lead-in MS] [--amplitude 0..1] [--pause S]
-                   [--password P]
+                   [--password P] [--station N]
       The texts (up to 1000 bytes of UTF-8 each) as one-way frames, sent once
       and not acknowledged, into a 16 kHz WAV file, with S seconds of silence
       at the end. A file is broadcast after them: its pieces (deflated when
@@ -29,12 +30,18 @@ modem-cli — the Voice Modem core from the command line
       pieces, whichever. The mode: r1 (62.5 bit/s, the default) to r4
       (500 bit/s) are tones; f1 to f3 (1400, 2800 and 4200 bit/s) are carriers.
       With a password everything is sealed: only it opens the recording.
+      The frames come from station N (1 by default; 0 to 65535): a listener
+      takes a frame with the number and the station of the last one it heard
+      from there for a repeat, and recordings put together must differ.
 
-  modem-cli decode in.wav [--save DIR] [--password P]
+  modem-cli decode in.wav [--save DIR] [--password P] [--frames]
       Prints every message heard in a 16 kHz WAV file with the time, the
       signal-to-noise ratio (8 kHz band) and the frequency offset, and every
       file collected; with --save the files go into DIR under their names.
       With a password sealed messages are opened. Fails when there is nothing.
+      --frames lists every frame as well: its mode, kind, number, sender and
+      length, the SNR on its carriers, the blocks of its payload that did not
+      arrive — what to look at in a recording made over a real channel.
 
   modem-cli channel in.wav -o out.wav [--telephone] [--shift HZ] [--ppm N]
                                       [--clip LEVEL] [--snr DB] [--seed N]
@@ -59,6 +66,8 @@ pub enum Cli {
         pause_s: f32,
         mode: Mode,
         amplitude: f32,
+        /// The address the frames come from.
+        station: u16,
     },
     Decode {
         input: String,
@@ -66,6 +75,8 @@ pub enum Cli {
         save: Option<String>,
         /// Opens sealed messages with this password.
         password: Option<String>,
+        /// Lists every frame, not only what makes a message.
+        frames: bool,
     },
     Channel {
         input: String,
@@ -111,18 +122,17 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Cli, String> {
 
     let mut positional = Vec::new();
     let (mut output, mut file, mut times, mut save) = (None, None, 1.5f32, None);
-    let mut password = None;
+    let (mut password, mut frames) = (None, false);
     let (mut lead_in_ms, mut amplitude, mut pause_s) = (0, TxConfig::default().amplitude, 0.0);
-    let mut mode = Mode::R1;
+    let (mut mode, mut station) = (Mode::R1, 1u16);
     let (mut telephone, mut shift_hz, mut ppm, mut clip, mut snr_db, mut seed) =
         (false, 0.0, 0.0, None, None, 1);
     while let Some(arg) = args.next() {
         let commands: &[&str] = match arg.as_str() {
             "-o" | "--output" => &["encode", "channel"],
-            "--lead-in" | "--amplitude" | "--pause" | "--mode" | "--file" | "--times" => {
-                &["encode"]
-            }
-            "--save" => &["decode"],
+            "--lead-in" | "--amplitude" | "--pause" | "--mode" | "--file" | "--times"
+            | "--station" => &["encode"],
+            "--save" | "--frames" => &["decode"],
             "--password" => &["encode", "decode"],
             "--telephone" | "--shift" | "--ppm" | "--clip" | "--snr" | "--seed" => &["channel"],
             // A text may not start with "--"; a negative number is the value of an option.
@@ -141,6 +151,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Cli, String> {
             "--file" => file = Some(value::<String>(&arg, &mut args)?),
             "--times" => times = value(&arg, &mut args)?,
             "--save" => save = Some(value::<String>(&arg, &mut args)?),
+            "--frames" => frames = true,
             "--password" => password = Some(value::<String>(&arg, &mut args)?),
             "--pause" => pause_s = value(&arg, &mut args)?,
             "--mode" => {
@@ -153,6 +164,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Cli, String> {
                     ))?;
             }
             "--amplitude" => amplitude = value(&arg, &mut args)?,
+            "--station" => station = value(&arg, &mut args)?,
             "--telephone" => telephone = true,
             "--shift" => shift_hz = value(&arg, &mut args)?,
             "--ppm" => ppm = value(&arg, &mut args)?,
@@ -186,12 +198,14 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Cli, String> {
                 pause_s,
                 mode,
                 amplitude,
+                station,
             }
         }
         "decode" => Cli::Decode {
             input: one("input file", positional)?,
             save,
             password,
+            frames,
         },
         _ => Cli::Channel {
             input: one("input file", positional)?,
@@ -223,7 +237,7 @@ pub struct Transmitted {
 
 /// The samples of the given texts, sent one way: nothing is expected back.
 pub fn encode(texts: &[String], tx: TxConfig, mode: Mode) -> Result<Vec<f32>, String> {
-    transmit(texts, None, None, tx, mode).map(|transmitted| transmitted.samples)
+    transmit(texts, None, None, tx, mode, 1).map(|transmitted| transmitted.samples)
 }
 
 /// Different in every run, for the nonces of the seal: the clock to the
@@ -236,16 +250,18 @@ fn entropy() -> u64 {
 }
 
 /// The samples of the given texts and then of a file broadcast, sent one
-/// way, sealed with the password if there is one.
+/// way from `station`, sealed with the password if there is one.
 pub fn transmit(
     texts: &[String],
     file: Option<FileToSend>,
     password: Option<&str>,
     tx: TxConfig,
     mode: Mode,
+    station: u16,
 ) -> Result<Transmitted, String> {
     let config = Config {
         tx,
+        station,
         reliable: false,
         mode: Some(mode),
         password: password.unwrap_or_default().to_owned(),
@@ -323,11 +339,39 @@ pub fn file_name(name: &str) -> String {
 
 /// What is heard in the samples: the messages and the files broadcast.
 pub fn decode(samples: &[f32]) -> Decoded {
-    decode_with(samples, None)
+    decode_with(samples, None, false)
 }
 
-/// What is heard in the samples, sealed messages opened with the password.
-pub fn decode_with(samples: &[f32], password: Option<&str>) -> Decoded {
+/// How a frame was heard, for the list of frames: what it is and what of it arrived.
+fn describe(frame: &Frame, mode: Mode, stats: RxStats, missing: usize) -> String {
+    let kind = match frame.kind {
+        Kind::Data => "data",
+        Kind::Ack { .. } => "acknowledgement",
+        Kind::Broadcast => "broadcast",
+    };
+    let mut line = format!(
+        "frame {mode:?} {kind} #{} of {}, {} bytes",
+        frame.seq,
+        frame.station,
+        frame.payload.len()
+    );
+    // The payload holds the blocks that arrived; the damaged ones came after them.
+    let blocks = blocks(mode, frame.payload.len()).len() + missing;
+    if blocks > 1 && missing == 0 {
+        line += &format!(" in {blocks} blocks");
+    }
+    if let Some(snr) = stats.carriers_snr_db {
+        line += &format!(", carriers {snr:+.1} dB");
+    }
+    if missing > 0 {
+        line += &format!("; {missing} of {blocks} blocks damaged");
+    }
+    line
+}
+
+/// What is heard in the samples, sealed messages opened with the password;
+/// with `frames` every frame is listed as well.
+pub fn decode_with(samples: &[f32], password: Option<&str>, frames: bool) -> Decoded {
     // Only listens: the link layer puts the segments together and is never asked to answer.
     let mut receiver = Receiver::new();
     let mut link = Link::new(
@@ -360,16 +404,18 @@ pub fn decode_with(samples: &[f32], password: Option<&str>) -> Decoded {
         match event {
             RxEvent::Frame {
                 frame,
+                mode,
                 stats,
                 missing,
-                ..
             } => {
                 let heard = Heard {
                     snr_db: stats.snr_db,
                     carriers_snr_db: stats.carriers_snr_db,
                     missing: u8::try_from(missing).unwrap_or(u8::MAX),
                 };
-                if missing > 0 {
+                if frames {
+                    line(stats, &describe(&frame, mode, stats, missing));
+                } else if missing > 0 {
                     line(stats, "(the end of a frame is damaged)");
                 }
                 link.on_frame(&frame, heard, stats.start);
@@ -405,6 +451,23 @@ pub fn decode_with(samples: &[f32], password: Option<&str>) -> Decoded {
                         _ => {}
                     }
                 }
+            }
+            RxEvent::Damaged {
+                station,
+                seq,
+                mode,
+                stats,
+            } if frames => {
+                let carriers = stats
+                    .carriers_snr_db
+                    .map(|snr| format!(", carriers {snr:+.1} dB"))
+                    .unwrap_or_default();
+                line(
+                    stats,
+                    &format!(
+                        "frame {mode:?} #{seq} of {station}: the first block damaged{carriers}"
+                    ),
+                );
             }
             RxEvent::Damaged { stats, .. } | RxEvent::Unreadable { stats } => {
                 line(stats, "(unreadable frame)")
@@ -442,6 +505,7 @@ pub fn run(cli: Cli) -> Result<String, String> {
             amplitude,
             pause_s,
             mode,
+            station,
         } => {
             let file = match file {
                 Some(path) => Some(FileToSend {
@@ -459,7 +523,7 @@ pub fn run(cli: Cli) -> Result<String, String> {
             let Transmitted {
                 mut samples,
                 symbols,
-            } = transmit(&texts, file, password.as_deref(), tx, mode)?;
+            } = transmit(&texts, file, password.as_deref(), tx, mode, station)?;
             samples.resize(
                 samples.len() + (pause_s.clamp(0.0, 3600.0) * SAMPLE_RATE as f32) as usize,
                 0.0,
@@ -481,13 +545,15 @@ pub fn run(cli: Cli) -> Result<String, String> {
             input,
             save,
             password,
+            frames,
         } => {
             let Decoded {
                 mut report,
                 messages,
                 files,
-            } = decode_with(&read(&input)?, password.as_deref());
-            if messages == 0 && files.is_empty() {
+            } = decode_with(&read(&input)?, password.as_deref(), frames);
+            // A list of frames is an answer of its own.
+            if messages == 0 && files.is_empty() && !(frames && report.contains("  frame ")) {
                 return Err(format!("{report}{input}: no messages"));
             }
             if let Some(directory) = save {
@@ -575,11 +641,14 @@ mod tests {
                 lead_in_ms: 300,
                 pause_s: 0.0,
                 mode: Mode::R1,
-                amplitude: 0.5
+                amplitude: 0.5,
+                station: 1
             }
         );
         assert_eq!(
-            parse(args("encode --file photo.jpg --times 3 -o a.wav --mode f2")),
+            parse(args(
+                "encode --file photo.jpg --times 3 -o a.wav --mode f2 --station 7"
+            )),
             Ok(Cli::Encode {
                 texts: vec![],
                 file: Some("photo.jpg".into()),
@@ -589,7 +658,8 @@ mod tests {
                 lead_in_ms: 0,
                 pause_s: 0.0,
                 mode: Mode::F2,
-                amplitude: 0.5
+                amplitude: 0.5,
+                station: 7
             })
         );
     }
@@ -601,15 +671,19 @@ mod tests {
             Ok(Cli::Decode {
                 input: "in.wav".into(),
                 save: None,
-                password: None
+                password: None,
+                frames: false
             })
         );
         assert_eq!(
-            parse(args("decode in.wav --save files --password s3cret")),
+            parse(args(
+                "decode in.wav --save files --password s3cret --frames"
+            )),
             Ok(Cli::Decode {
                 input: "in.wav".into(),
                 save: Some("files".into()),
-                password: Some("s3cret".into())
+                password: Some("s3cret".into()),
+                frames: true
             })
         );
         assert_eq!(
@@ -675,6 +749,10 @@ mod tests {
                 "--amplitude must be above 0 and at most 1",
             ),
             ("encode hi -o a.wav --snr 3", "encode has no option --snr"),
+            (
+                "encode hi -o a.wav --station 70000",
+                "--station: cannot read \"70000\"",
+            ),
             ("decode", "need exactly one input file"),
             ("decode a.wav b.wav", "need exactly one input file"),
             ("decode a.wav --loud", "unknown option --loud"),
@@ -748,7 +826,7 @@ mod tests {
             times: 1.0,
         };
         let Transmitted { samples, symbols } =
-            transmit(&[], Some(file), None, TxConfig::default(), Mode::R3).unwrap();
+            transmit(&[], Some(file), None, TxConfig::default(), Mode::R3, 1).unwrap();
         assert_eq!(symbols, Some((1, 1)));
         assert_eq!(
             decode(&samples).files,
@@ -786,6 +864,89 @@ mod tests {
     }
 
     #[test]
+    fn every_frame_is_listed_with_how_it_was_heard() {
+        let mut seed = 5u32;
+        let file = FileToSend {
+            name: "a.bin".into(),
+            // random bytes: they do not deflate
+            bytes: (0..3000)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (seed >> 24) as u8
+                })
+                .collect(),
+            times: 1.0,
+        };
+        let Transmitted { mut samples, .. } = transmit(
+            &["hi".into()],
+            Some(file),
+            None,
+            TxConfig::default(),
+            Mode::F1,
+            1,
+        )
+        .unwrap();
+        // without the list only what makes a message is shown
+        let Decoded { report, .. } = decode_with(&samples, None, false);
+        assert!(!report.contains("frame"), "{report}");
+        let Decoded { report, .. } = decode_with(&samples, None, true);
+        let frames: Vec<&str> = report.lines().filter(|l| l.contains("frame F1")).collect();
+        // the text, the announce, two symbols of the file in pieces of 1500 bytes
+        assert_eq!(frames.len(), 4, "{report}");
+        assert!(
+            frames[0].contains("  frame F1 broadcast #0 of 1, 3 bytes, carriers +"),
+            "{report}"
+        );
+        assert!(
+            frames[3].contains("  frame F1 broadcast #3 of 1, 1505 bytes in 2 blocks, carriers +"),
+            "{report}"
+        );
+        assert!(report.ends_with("  a.bin, 3000 bytes\n"), "{report}");
+        // the second block of the last symbol is drowned
+        let end = samples.len() - 4000;
+        for x in &mut samples[end - 6000..end] {
+            *x = 0.0;
+        }
+        let Decoded { report, .. } = decode_with(&samples, None, true);
+        assert!(
+            report.contains("  frame F1 broadcast #3 of 1, 1023 bytes, carriers +")
+                && report.contains(" dB; 1 of 2 blocks damaged\n"),
+            "{report}"
+        );
+        // the first block of that frame, which starts at 13.9 s, is damaged
+        // too: the header tells what it was
+        for x in &mut samples[17 * 16_000..18 * 16_000] {
+            *x = 0.0;
+        }
+        let Decoded { report, .. } = decode_with(&samples, None, true);
+        assert!(
+            report.contains("  frame F1 #3 of 1: the first block damaged, carriers "),
+            "{report}"
+        );
+    }
+
+    #[test]
+    fn recordings_put_together_need_stations_of_their_own() {
+        let path = temp("station.wav");
+        let one = encode(&["first".into()], TxConfig::default(), Mode::R1).unwrap();
+        let run_encode = |station: u16| {
+            run(parse(args(&format!(
+                "encode second -o {path} --station {station}"
+            )))
+            .unwrap())
+            .unwrap();
+            [one.clone(), read(&path).unwrap()].concat()
+        };
+        // both frames are #0 of station 1: the second is taken for a repeat of the first
+        let Decoded { report, .. } = decode_with(&run_encode(1), None, true);
+        assert!(!report.contains("  second\n"), "{report}");
+        let Decoded { report, .. } = decode_with(&run_encode(2), None, true);
+        assert!(report.contains("frame R1 broadcast #0 of 2, "), "{report}");
+        assert!(report.ends_with("  second\n"), "{report}");
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn a_received_file_is_saved_under_its_name_only() {
         assert_eq!(file_name("../../etc/passwd"), "passwd");
         assert_eq!(file_name("C:\\photos\\cat.jpg"), "cat.jpg");
@@ -807,6 +968,7 @@ mod tests {
             pause_s: 0.0,
             mode: Mode::R1,
             amplitude: 0.5,
+            station: 1,
         })
         .unwrap();
         // both texts packed: 6 and 10 bytes instead of 13 and 17
@@ -827,6 +989,7 @@ mod tests {
             input: noisy.clone(),
             save: None,
             password: None,
+            frames: false,
         })
         .unwrap();
         let lines: Vec<&str> = report.lines().collect();
@@ -909,7 +1072,8 @@ mod tests {
             run(Cli::Decode {
                 input: silent.clone(),
                 save: None,
-                password: None
+                password: None,
+                frames: true
             }),
             Err(format!("{silent}: no messages"))
         );
@@ -918,7 +1082,8 @@ mod tests {
             run(Cli::Decode {
                 input: "/nonexistent/x.wav".into(),
                 save: None,
-                password: None
+                password: None,
+                frames: false
             })
             .unwrap_err()
             .starts_with("/nonexistent/x.wav: ")
