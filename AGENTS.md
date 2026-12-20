@@ -114,7 +114,7 @@ push and PR; a push to `main` publishes `dist/` to GitHub Pages.
 | `npm run smoke -- --preview`     | ~36 s                                              |
 | `cargo test --workspace`, warm   | ~6 s (the link and file tests take most of it)     |
 | the sweep example                | ~50 s                                              |
-| the modes example                | ~4 min                                             |
+| the modes example                | ~3 min                                             |
 | the recordings example           | ~5 s per recording of 4–5 min                      |
 | the pause example                | ~1.5 min                                           |
 | the long example                 | ~4 min                                             |
