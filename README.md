@@ -11,7 +11,9 @@ is written in Rust and runs in the browser as WebAssembly inside a Web Worker.
 **Status: stage 5 of 7 done.** Two devices exchange texts and files through
 the air: open
 [the app](https://dmitryweiner.github.io/voice-modem/) on both, next to each
-other, turn on the microphone and write. Every text is acknowledged by the
+other, turn on the microphone and write (a phone keeps its screen on while
+the microphone is: a phone whose screen went dark would stop the modem).
+Every text is acknowledged by the
 other side and repeated until it is, up to five times; the sender sees
 "delivered" or "not delivered". Stations take turns, can greet each other by
 name, and a radio with a push-to-talk button is supported: the app asks when

@@ -79,8 +79,9 @@ function keepAwake() {
 /**
  * Starts the server and a browser (with extra command-line `browserArgs`;
  * `audio: true` when the page will use sound).
- * `open({ locale, viewport })` makes a fresh
- * context (empty storage, the given browser language) and loads the app.
+ * `open({ locale, viewport, init })` makes a fresh
+ * context (empty storage, the given browser language, `init` run in every
+ * page before its own scripts) and loads the app.
  * Console errors and page errors of every page land in `errors`, tagged with
  * the step set by `label(text)`.
  */
@@ -93,8 +94,9 @@ export async function launch({ preview = false, browserArgs = [], audio = false 
   const errors = [];
   let step = 'start';
 
-  async function open({ locale = 'en-US', viewport = VIEWPORTS.desktop } = {}) {
+  async function open({ locale = 'en-US', viewport = VIEWPORTS.desktop, init } = {}) {
     const context = await browser.newContext({ locale, viewport });
+    if (init) await context.addInitScript(init);
     const page = await context.newPage();
     page.on('pageerror', (e) => errors.push(`[${step}] ${String(e)}`));
     page.on('console', (m) => {
