@@ -439,7 +439,9 @@ what is left (`docs/measurements.md`, "With the screen held on"):
    the slowest mode says little about the faster ones once acknowledgements
    come back. **Done**: a frame lost in R1 bars nothing.
 3. A chunk cut for F2 and cut again for F1 after a loss leaves its last
-   bytes (3 here) to a frame of their own: an exchange of 4 s.
+   bytes (3 here) to a frame of their own: an exchange of 4 s. **Done**:
+   a chunk is that much shorter where the bytes left over are few (F2 and
+   R3).
 
 Left open by stage 5: a file is sealed chunk by chunk, which in R1 halves
 what a frame carries; nothing guards against a sealed message recorded and

@@ -43,6 +43,31 @@ pub const fn frame_bytes(mode: Mode) -> usize {
     blocks * mode.block_bytes()
 }
 
+/// Bytes of a message that `frames` frames of a mode carry: each frame less
+/// the type of its segment, all but the first also less its offset.
+const fn carried(mode: Mode, frames: usize) -> usize {
+    frames * (frame_bytes(mode) - 3) + 2
+}
+
+/// The longest message for one frame of a mode on the ladder. A frame that
+/// is lost goes again one mode slower, cut to the frames of that mode; where
+/// the last of them would carry only a few bytes (up to one in a hundred of
+/// the frame), the message is shorter by those and spares that frame.
+fn message_bytes(mode: Mode) -> usize {
+    let whole = frame_bytes(mode) - 1;
+    let Some(slower) = rung(mode).checked_sub(1).map(|r| LADDER[r]) else {
+        return whole;
+    };
+    let (first, other) = (frame_bytes(slower) - 1, frame_bytes(slower) - 3);
+    let frames = 1 + whole.saturating_sub(first).div_ceil(other);
+    let fewer = carried(slower, frames - 1);
+    if frames > 1 && whole - fewer <= frame_bytes(mode) / 100 {
+        fewer
+    } else {
+        whole
+    }
+}
+
 /// What a whole message of a type is: a text or a message of the file
 /// transfer; None for what does not unpack (its checksums were right: only
 /// a station with another code sends that).
@@ -441,13 +466,20 @@ impl Link {
 
     /// The longest message that goes in one frame of the mode of the
     /// moment: a frame less its type, and less the seal when there is one.
+    /// A station that chooses its mode may repeat the frame one mode slower:
+    /// `message_bytes`.
     pub fn room(&self) -> usize {
         let seal = if self.seal.is_some() {
             1 + SEAL_OVERHEAD
         } else {
             0
         };
-        frame_bytes(self.tx_mode) - 1 - seal
+        let message = if self.config.reliable && self.config.mode.is_none() {
+            message_bytes(self.tx_mode)
+        } else {
+            frame_bytes(self.tx_mode) - 1
+        };
+        message - seal
     }
 
     /// From the end of a data frame to the start of the next one when the
@@ -1969,8 +2001,58 @@ mod tests {
         }
         assert_eq!(air.links[0].tx_mode(), Mode::F1);
         assert_eq!(air.links[0].room(), 2045);
-        // each fitted its frame
-        assert_eq!(data_frames(&air, 0), [(0, 64), (1, 128), (2, 255)]);
+        // each fitted its frame; in R3 two bytes less, which would have
+        // needed a third frame should it go again in R2
+        assert_eq!(data_frames(&air, 0), [(0, 64), (1, 128), (2, 253)]);
+    }
+
+    #[test]
+    fn a_message_spares_a_frame_should_it_go_again_one_mode_slower() {
+        // R3 in two frames of R2 and F2 in two of F1, for 2 and 3 bytes less;
+        // R2 in R1 and F1 in R3 would lose more than one in a hundred.
+        assert_eq!(LADDER.map(message_bytes), [63, 127, 252, 2045, 4088, 4091]);
+        assert_eq!(carried(Mode::F1, 2), 2045 + 2043);
+        // A station fixed to one mode never goes slower, nor does a broadcast.
+        let one_mode = Link::new(fixed(1, Mode::F2), ACK_LEN);
+        let broadcast = Link::new(
+            LinkConfig {
+                reliable: false,
+                ..fixed(1, Mode::F2)
+            },
+            ACK_LEN,
+        );
+        assert_eq!([one_mode.room(), broadcast.room()], [4091; 2]);
+    }
+
+    #[test]
+    fn a_full_frame_lost_in_f2_goes_again_in_two_frames_of_f1() {
+        let mut air = Air::pair();
+        air.snr = 13.0;
+        for _ in 0..4 {
+            air.links[0].send_text("warming up").unwrap();
+        }
+        air.run(ms(40_000));
+        assert_eq!(air.links[0].tx_mode(), Mode::F2);
+        let before = data_frames(&air, 0).len();
+        let mut lost = false;
+        air.hears = Box::new(move |sender, _, frame| {
+            let lose = sender == 0 && frame.kind == Kind::Data && !lost;
+            lost |= lose;
+            !lose
+        });
+        let room = air.links[0].room();
+        let bytes = vec![7; room];
+        let id = air.links[0].send_file(bytes.clone());
+        air.run(ms(60_000));
+        assert!(air.events[0].contains(&LinkEvent::Delivered { id }));
+        assert!(air.events[1].contains(&LinkEvent::File { from: 1, bytes }));
+        // The frame of F2 is lost and its bytes go again in F1: two full
+        // frames, and none for a few bytes left over.
+        let sizes: Vec<usize> = data_frames(&air, 0)[before..]
+            .iter()
+            .map(|&(_, len)| len)
+            .collect();
+        assert_eq!(sizes, [room + 1, 2046, 2046]);
     }
 
     fn fixed(station: u16, mode: Mode) -> LinkConfig {
