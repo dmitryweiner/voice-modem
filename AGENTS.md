@@ -23,10 +23,11 @@ The shared conventions behind this setup are in `~/projects/CLAUDE.md` and
   several blocks per frame under one acknowledgement; packed texts and
   deflated files; broadcast in a fountain code for one-way stations;
   sealing by a shared password) are done. After the first field test of
-  files came the channel probe, the screen held on and the log of the
-  link; next is **F2 in a real room** (advised where it does not always
-  hold; leads and smaller items in PLAN.md, "After stage 5"), then stage 6
-  (presets).
+  files came the channel probe, the screen held on, the log of the link
+  and F2 in a real room (each carrier weighed by its own noise, F2 advised
+  from 12 dB). What else that test left and where each item stands:
+  PLAN.md, "After stage 5". Next: a field test of this build with the logs
+  of both devices, then stage 6 (presets).
 
 ## Commands
 
@@ -170,7 +171,8 @@ the worker with WASM, audio) → a step in `scripts/smoke.mjs`.
   texts packed in a fixed Huffman code; `tx.rs` / `rx.rs` — a frame to
   samples and a stream of samples to frames; `sync.rs` — the chirp preamble;
   `mfsk.rs` — tones: several at once, sets of tones in turn against room
-  echo; `ofdm.rs` — carriers: training, pilots, the phase loops, soft bits;
+  echo; `ofdm.rs` — carriers: training, pilots, the phase loops, soft bits
+  weighed by the noise of each carrier;
   `ldpc.rs` — the code of the fast modes; `frame.rs` — the modes R1–R4 and
   F1–F3, the blocks of a payload, frame kinds and the header;
   `resample.rs` — device rate ⇄ 16 kHz; `coding.rs` — interleaver, scrambler;
