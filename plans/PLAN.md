@@ -437,7 +437,7 @@ what is left (`docs/measurements.md`, "With the screen held on"):
 2. After a frame lost in R1 the station stays in R1 for a minute whatever
    the advice: `MODE_BAR` bars the failed rung and all above it. A loss in
    the slowest mode says little about the faster ones once acknowledgements
-   come back.
+   come back. **Done**: a frame lost in R1 bars nothing.
 3. A chunk cut for F2 and cut again for F1 after a loss leaves its last
    bytes (3 here) to a frame of their own: an exchange of 4 s.
 
