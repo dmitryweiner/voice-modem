@@ -5,6 +5,7 @@
   --bg: #f4f6fc;
   --fg: #17223e;
   --muted: #5b6685;
+  --border: #c5cce0;
   --accent: #294edb;
   --accent-fg: #fff;
   --surface: #fff;
@@ -18,6 +19,7 @@
     --bg: #11162a;
     --fg: #e7ebf7;
     --muted: #9aa4c4;
+    --border: #323c64;
     --accent: #6c8cff;
     --accent-fg: #0b1020;
     --surface: #1b2240;
@@ -37,14 +39,13 @@ body {
     16px/1.5 system-ui,
     sans-serif;
 }
-/* The app fills the screen; the messages take what is left and scroll inside. */
+/* The app fills the screen; the messages take what is left and scroll inside.
+   What does not fit even so (the settings unfolded on a small screen) scrolls
+   in the middle, between the header and the footer. */
 #root {
   block-size: 100dvh;
   display: flex;
   flex-direction: column;
-}
-select {
-  font: inherit;
 }
 :focus-visible {
   outline: 3px solid var(--focus);
@@ -66,43 +67,28 @@ header {
   gap: 12px;
   padding-block: 8px;
 }
-.brand {
-  font-weight: 700;
-}
-select {
-  min-block-size: 44px;
-  padding-inline: 8px;
-  border-radius: 8px;
-  border: 1px solid var(--muted);
-  background: var(--surface);
-  color: var(--fg);
-}
-main {
-  flex: 1;
-  min-block-size: 0;
-  display: flex;
-  flex-direction: column;
-  padding-block: 4px 8px;
-}
-/* On a phone the header already names the app, and every line counts. */
-h1,
-.intro {
-  display: none;
-}
-.intro {
-  margin-block: 0 16px;
-}
 h1 {
-  margin-block: 8px;
-  font-size: 1.75rem;
+  margin: 0;
+  font-size: 1.125rem;
   line-height: 1.2;
 }
 h2 {
   margin: 0;
-  font-size: 1.125rem;
+  font-size: 1rem;
 }
+main {
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  /* room for the focus ring of what touches the edge */
+  padding-block: 8px;
+}
+
 button,
-input {
+input,
+select {
   font: inherit;
   min-block-size: 48px;
   border-radius: 12px;
@@ -123,15 +109,22 @@ button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-input {
+input,
+select {
   min-inline-size: 0;
   padding-inline: 12px;
   border: 1px solid var(--muted);
   background: var(--surface);
   color: var(--fg);
 }
+#locale {
+  min-block-size: 40px;
+  padding-inline: 8px;
+  border-radius: 8px;
+  font-weight: 600;
+}
 .warning {
-  margin-block: 8px 0;
+  margin-block: 0;
   color: var(--danger);
 }
 
@@ -140,39 +133,141 @@ input {
   min-block-size: 0;
   display: flex;
   flex-direction: column;
+  gap: 12px;
 }
-.station {
+.controls {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: 0 0 8px;
-  padding: 0;
-  border: 0;
 }
-/* While the modem runs the settings cannot change: on a phone they give way. */
-.station:disabled {
-  display: none;
-}
-.station select {
-  inline-size: 100%;
-}
-.station label {
+.chat {
+  flex: 1;
+  /* the messages keep a usable share however much the controls take */
+  min-block-size: 240px;
   display: flex;
+  flex-direction: column;
+}
+
+/* Off: the settings and the microphone. On: the state on a line of its own,
+   then the two buttons side by side. */
+.link {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  min-block-size: 44px;
+}
+.link > button {
+  flex: 1;
+}
+.link > #settings {
+  flex: none;
+}
+.state-box {
+  flex: 1 1 100%;
+  min-inline-size: 0;
+}
+.state {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  font-weight: 700;
+}
+.state::before {
+  content: '';
+  flex: none;
+  inline-size: 0.75em;
+  block-size: 0.75em;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.state.transmitting::before {
+  background: var(--danger);
+}
+.state-box > small {
+  display: block;
+  color: var(--muted);
+}
+#settings::after {
+  content: '';
+  display: inline-block;
+  inline-size: 0.625em;
+  block-size: 0.375em;
+  margin-inline-start: 0.5em;
+  vertical-align: 0.125em;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+#settings[aria-expanded='true']::after {
+  transform: rotate(180deg);
+}
+.summary {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.station {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  /* a fieldset is as wide as its content otherwise */
+  min-inline-size: 0;
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface);
+}
+.station .field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.station label {
+  font-weight: 600;
+}
+.station .field > input,
+.station .field > select {
+  inline-size: 100%;
+  background: var(--bg);
+}
+.station .check > label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-block-size: 32px;
+  cursor: pointer;
 }
 .station input[type='checkbox'] {
   flex: none;
   inline-size: 24px;
-  min-block-size: 24px;
   block-size: 24px;
+  min-block-size: 24px;
+  margin: 0;
+  accent-color: var(--accent);
 }
+.hint {
+  display: block;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+/* under the words of the checkbox, not under the box */
+.check > .hint {
+  margin-inline-start: 36px;
+}
+.station .warning {
+  margin-block-start: 4px;
+}
+.station:disabled {
+  opacity: 0.6;
+}
+
 .ptt {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-block-start: 16px;
   padding: 16px;
   border-radius: 12px;
   background: var(--danger);
@@ -188,44 +283,15 @@ input {
   color: var(--fg);
   font-weight: 700;
 }
-.link {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-.state-box {
-  flex: 1;
-}
-.link > button:only-child {
-  flex: 1;
-}
-.state {
-  font-weight: 700;
-}
-.state-box > small {
-  display: block;
-  color: var(--muted);
-}
-.state::before {
-  content: '';
-  display: inline-block;
-  inline-size: 0.75em;
-  block-size: 0.75em;
-  margin-inline-end: 0.5em;
-  border-radius: 50%;
-  background: var(--ok);
-}
-.state.transmitting::before {
-  background: var(--danger);
-}
 
 .meter {
-  margin-block-start: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .level {
-  block-size: 12px;
-  border-radius: 6px;
+  block-size: 8px;
+  border-radius: 4px;
   background: var(--surface);
   overflow: hidden;
 }
@@ -241,7 +307,6 @@ input {
   align-items: flex-end;
   gap: 1px;
   block-size: 48px;
-  margin-block-start: 8px;
   padding: 4px;
   border-radius: 12px;
   background: var(--surface);
@@ -254,15 +319,12 @@ input {
   background: var(--accent);
 }
 
-.empty {
-  color: var(--muted);
-}
 .feed-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-block: 12px 8px;
+  gap: 8px;
+  min-block-size: 36px;
+  margin-block-end: 8px;
 }
 .feed-head > h2 {
   flex: 1;
@@ -270,17 +332,35 @@ input {
 .feed-head > button {
   min-block-size: 36px;
   padding-inline: 12px;
+  border-radius: 10px;
 }
 .feed-box {
   flex: 1;
   min-block-size: 96px;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
   padding: 8px;
-  border: 1px solid var(--muted);
+  border: 1px solid var(--border);
   border-radius: 12px;
 }
-.feed-box > .empty {
+.feed-box > * {
+  flex: none;
+}
+/* nothing yet: how to begin, in the middle of the box */
+.placeholder {
+  margin: auto;
+  max-inline-size: 30em;
+  padding: 8px;
+  text-align: center;
+}
+.placeholder > p {
   margin: 0;
+}
+.placeholder > .empty {
+  margin-block-start: 8px;
+  color: var(--muted);
+  font-size: 0.875rem;
 }
 .feed {
   display: flex;
@@ -364,15 +444,15 @@ input {
 }
 .composer > input {
   flex: 1;
-  min-inline-size: 0;
 }
 /* the file input itself is hidden: its label is the button */
 .attach {
   display: grid;
   place-items: center;
-  inline-size: 44px;
-  min-block-size: 44px;
-  border-radius: 8px;
+  inline-size: 48px;
+  min-block-size: 48px;
+  border: 1px solid var(--muted);
+  border-radius: 12px;
   background: var(--surface);
   font-size: 1.25rem;
   cursor: pointer;
@@ -384,44 +464,77 @@ input {
   opacity: 0;
 }
 .attach:focus-within {
-  outline: 2px solid var(--accent);
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
 }
 .composer > p {
   flex-basis: 100%;
   margin: 0;
 }
 
-output {
-  display: block;
-}
 footer {
   padding-block: 4px 8px;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
+}
+/* a line breaks between the pieces, never inside one */
+footer > * {
+  white-space: nowrap;
 }
 footer a {
   color: inherit;
 }
 
+/* A tablet: one column still, the state and its buttons on one line. */
 @media (min-width: 600px) {
-  main {
-    padding-block: 16px;
+  .state-box {
+    flex-basis: 0;
   }
-  h1,
-  .intro {
-    display: block;
+  .state-box ~ button {
+    flex: none;
+  }
+  .spectrum {
+    block-size: 72px;
+  }
+}
+
+/* A desktop: the radio on one side, the messages the whole height of the other. */
+@media (min-width: 960px) {
+  header,
+  main,
+  footer {
+    max-inline-size: 1120px;
+    padding-inline: 24px;
   }
   h1 {
-    font-size: 2.25rem;
+    font-size: 1.25rem;
   }
-  .station:disabled {
-    display: flex;
-    opacity: 0.6;
+  main {
+    padding-block: 8px 16px;
+  }
+  .modem {
+    display: grid;
+    grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 32px;
+  }
+  .controls {
+    min-block-size: 0;
+    overflow-y: auto;
+    /* room for the focus ring inside the scrolling column */
+    margin: -6px;
+    padding: 6px;
+  }
+  .chat {
+    min-block-size: 0;
+  }
+  .state-box {
+    flex-basis: 100%;
+  }
+  .state-box ~ button {
+    flex: 1;
   }
   .spectrum {
     block-size: 96px;
-  }
-  footer {
-    padding-block: 8px 16px;
   }
 }

@@ -12,9 +12,10 @@ import { chromium } from 'playwright';
 const DEV_PORT = 5394;
 const PREVIEW_PORT = 4394;
 
-/** Phone and desktop viewports every layout check runs at. */
+/** Phone, tablet and desktop viewports every layout check runs at. */
 export const VIEWPORTS = {
   phone: { width: 390, height: 844 },
+  tablet: { width: 768, height: 1024 },
   desktop: { width: 1280, height: 860 },
 };
 

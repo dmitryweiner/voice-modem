@@ -105,6 +105,112 @@ function errorText(t: Messages, kind: AudioErrorKind): string {
   return { denied: t.micDenied, noDevice: t.micNoDevice, unsupported: t.micUnsupported, failed: t.micFailed }[kind];
 }
 
+/** What differs from the defaults of a station, in the order of the settings. */
+function stationSummary(t: Messages, { name, mode, manualPtt, oneWay, password }: StationOptions): string[] {
+  return [
+    ...(name.trim() === '' ? [] : [name.trim()]),
+    ...(mode === null ? [] : [t.bitRate(MODE_BIT_RATES[mode] ?? 0)]),
+    ...(manualPtt ? [t.pttLabel] : []),
+    ...(oneWay ? [t.oneWayLabel] : []),
+    ...(password === '' ? [] : [t.sealing]),
+  ];
+}
+
+interface StationSettingsProps {
+  t: Messages;
+  station: StationOptions;
+  onChange: (station: StationOptions) => void;
+  disabled: boolean;
+}
+
+/** The settings of the station, each with a label and, where it is not plain, a word on what it does. */
+function StationSettings({ t, station, onChange, disabled }: StationSettingsProps) {
+  const sealed = station.password !== '';
+  return (
+    <fieldset id="station" className="station" aria-label={t.settings} disabled={disabled}>
+      <div className="field">
+        <label htmlFor="name">{t.nameLabel}</label>
+        <input
+          id="name"
+          type="text"
+          autoComplete="off"
+          maxLength={MAX_NAME_LENGTH}
+          aria-describedby="name-hint"
+          value={station.name}
+          onChange={(event) => onChange({ ...station, name: event.target.value })}
+        />
+        <small id="name-hint" className="hint">
+          {t.nameHint}
+        </small>
+      </div>
+      <div className="field">
+        <label htmlFor="mode">{t.speedLabel}</label>
+        <select
+          id="mode"
+          value={station.mode ?? 'auto'}
+          onChange={(event) => onChange({ ...station, mode: event.target.value === 'auto' ? null : Number(event.target.value) })}
+        >
+          <option value="auto">{t.speedAuto}</option>
+          {MODE_BIT_RATES.map((rate, mode) => (
+            <option key={rate} value={mode}>
+              {t.bitRate(rate)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="check">
+        <label>
+          <input
+            id="ptt-mode"
+            type="checkbox"
+            aria-describedby="ptt-hint"
+            checked={station.manualPtt}
+            onChange={(event) => onChange({ ...station, manualPtt: event.target.checked })}
+          />
+          {t.pttLabel}
+        </label>
+        <small id="ptt-hint" className="hint">
+          {t.pttHint}
+        </small>
+      </div>
+      <div className="check">
+        <label>
+          <input
+            id="one-way"
+            type="checkbox"
+            aria-describedby="one-way-hint"
+            checked={station.oneWay}
+            onChange={(event) => onChange({ ...station, oneWay: event.target.checked })}
+          />
+          {t.oneWayLabel}
+        </label>
+        <small id="one-way-hint" className="hint">
+          {t.oneWayHint}
+        </small>
+      </div>
+      <div className="field">
+        <label htmlFor="password">{t.passwordLabel}</label>
+        <input
+          id="password"
+          type="password"
+          autoComplete="off"
+          aria-describedby={sealed ? 'password-hint password-warning' : 'password-hint'}
+          value={station.password}
+          onChange={(event) => onChange({ ...station, password: event.target.value })}
+        />
+        <small id="password-hint" className="hint">
+          {t.passwordHint}
+        </small>
+        {sealed && (
+          <p id="password-warning" className="warning">
+            {t.passwordWarning}
+          </p>
+        )}
+      </div>
+    </fieldset>
+  );
+}
+
 function InputMeter({ t, session }: { t: Messages; session: AudioSession }) {
   const [meter, setMeter] = useState<Meter>(SILENT);
   useEffect(() => {
@@ -268,6 +374,8 @@ function FeedItem({ t, item, onResend, onCancel }: FeedItemProps) {
  */
 export function ModemPanel({ t, core, startAudio, fileUrl, saveFile, now, coreReady, station, onStationChange }: ModemPanelProps) {
   const [link, setLink] = useState<Link>({ status: 'off' });
+  /** The settings are unfolded: folded at first and again once the modem has started. */
+  const [settingsOpen, setSettingsOpen] = useState(false);
   /** The log of the link: kept from one start of the modem to the next, until the page goes. */
   const [log] = useState(() => new FieldLog());
   /** There is a log to save: the microphone was turned on. */
@@ -428,6 +536,7 @@ export function ModemPanel({ t, core, startAudio, fileUrl, saveFile, now, coreRe
         oneWay: station.oneWay,
         sealed: station.password !== '',
       });
+      setSettingsOpen(false);
       log.note(now(), startNote(session, station));
       setLogged(true);
     } catch (error) {
@@ -563,199 +672,177 @@ export function ModemPanel({ t, core, startAudio, fileUrl, saveFile, now, coreRe
   };
 
   const on = link.status === 'on';
+  const starting = link.status === 'starting';
   const stateText = () => {
     if (!transmitting) return t.listening;
     return on && link.manualPtt ? t.pttHold : t.transmitting;
   };
+  const summary = stationSummary(t, station);
 
   return (
     <section className="modem">
-      <fieldset className="station" disabled={on || link.status === 'starting'}>
-        <input
-          id="name"
-          type="text"
-          autoComplete="off"
-          maxLength={MAX_NAME_LENGTH}
-          aria-label={t.nameLabel}
-          placeholder={t.nameLabel}
-          value={station.name}
-          onChange={(event) => onStationChange({ ...station, name: event.target.value })}
-        />
-        <label title={t.pttHint}>
-          <input
-            id="ptt-mode"
-            type="checkbox"
-            checked={station.manualPtt}
-            onChange={(event) => onStationChange({ ...station, manualPtt: event.target.checked })}
-          />
-          {t.pttLabel}
-        </label>
-        <label title={t.oneWayHint}>
-          <input
-            id="one-way"
-            type="checkbox"
-            checked={station.oneWay}
-            onChange={(event) => onStationChange({ ...station, oneWay: event.target.checked })}
-          />
-          {t.oneWayLabel}
-        </label>
-        <input
-          id="password"
-          type="password"
-          autoComplete="off"
-          aria-label={t.passwordLabel}
-          placeholder={t.passwordLabel}
-          title={t.passwordHint}
-          value={station.password}
-          onChange={(event) => onStationChange({ ...station, password: event.target.value })}
-        />
-        {station.password !== '' && (
-          <p id="password-warning" className="warning">
-            {t.passwordWarning}
+      <div className="controls">
+        <div className="link">
+          {on ? (
+            <>
+              <div className="state-box">
+                <span id="state" className={transmitting ? 'state transmitting' : 'state'} role="status">
+                  {stateText()}
+                </span>
+                <small>
+                  <span id="speed">{t.bitRate(bitRate)}</span>
+                  {link.manualPtt && ` · ${t.pttLabel}`}
+                  {link.oneWay && ` · ${t.oneWayLabel}`}
+                  {link.sealed && (
+                    <>
+                      {' · '}
+                      <span id="sealing">{t.sealing}</span>
+                    </>
+                  )}
+                </small>
+              </div>
+              <button
+                id="hello"
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  log.note(now(), 'greeting queued');
+                  void core.hello().catch(() => {});
+                }}
+              >
+                {t.hello}
+              </button>
+              <button id="mic" type="button" className="secondary" onClick={turnOff}>
+                {t.micOff}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                id="settings"
+                type="button"
+                className="secondary"
+                aria-expanded={settingsOpen}
+                aria-controls="station"
+                disabled={starting}
+                onClick={() => setSettingsOpen((open) => !open)}
+              >
+                {t.settings}
+              </button>
+              <button id="mic" type="button" disabled={!coreReady || starting} onClick={() => void turnOn()}>
+                {starting ? t.micStarting : t.micOn}
+              </button>
+            </>
+          )}
+        </div>
+        {link.status === 'error' && (
+          <p id="mic-error" className="warning" role="alert">
+            {errorText(t, link.kind)}
           </p>
         )}
-        <select
-          id="mode"
-          aria-label={t.speedLabel}
-          value={station.mode ?? 'auto'}
-          onChange={(event) => onStationChange({ ...station, mode: event.target.value === 'auto' ? null : Number(event.target.value) })}
-        >
-          <option value="auto">{t.speedAuto}</option>
-          {MODE_BIT_RATES.map((rate, mode) => (
-            <option key={rate} value={mode}>
-              {t.bitRate(rate)}
-            </option>
-          ))}
-        </select>
-      </fieldset>
+        {!on && settingsOpen && <StationSettings t={t} station={station} onChange={onStationChange} disabled={starting} />}
+        {!on && !settingsOpen && summary.length > 0 && (
+          <p id="station-summary" className="summary">
+            {summary.join(' · ')}
+          </p>
+        )}
+        {on && pttWanted && (
+          <div id="ptt" className="ptt" role="alert">
+            <p>{t.pttPrompt}</p>
+            <button id="ptt-button" type="button" onClick={pressPtt}>
+              {t.pttButton}
+            </button>
+          </div>
+        )}
+        {on && <InputMeter t={t} session={link.session} />}
+      </div>
 
-      <div className="link">
-        {on ? (
-          <>
-            <div className="state-box">
-              <span id="state" className={transmitting ? 'state transmitting' : 'state'} role="status">
-                {stateText()}
-              </span>
-              <small id="speed">{t.bitRate(bitRate)}</small>
-              {link.sealed && <small id="sealing">{t.sealing}</small>}
-            </div>
+      <div className="chat">
+        <div className="feed-head">
+          <h2>{t.messages}</h2>
+          {logged && (
             <button
-              id="hello"
+              id="save-log"
               type="button"
               className="secondary"
+              title={t.saveLogHint}
               onClick={() => {
-                log.note(now(), 'greeting queued');
-                void core.hello().catch(() => {});
+                const at = now();
+                saveFile(logFileName(at), encoder.encode(log.text(at)));
               }}
             >
-              {t.hello}
+              {t.saveLog}
             </button>
-            <button id="mic" type="button" className="secondary" onClick={turnOff}>
-              {t.micOff}
+          )}
+          {items.length > 0 && (
+            <button id="clear" type="button" className="secondary" onClick={() => setItems([])}>
+              {t.clear}
             </button>
-          </>
-        ) : (
-          <button id="mic" type="button" disabled={!coreReady || link.status === 'starting'} onClick={() => void turnOn()}>
-            {link.status === 'starting' ? t.micStarting : t.micOn}
-          </button>
-        )}
-      </div>
-      {link.status === 'error' && (
-        <p id="mic-error" className="warning" role="alert">
-          {errorText(t, link.kind)}
-        </p>
-      )}
-      {on && pttWanted && (
-        <div id="ptt" className="ptt" role="alert">
-          <p>{t.pttPrompt}</p>
-          <button id="ptt-button" type="button" onClick={pressPtt}>
-            {t.pttButton}
-          </button>
+          )}
         </div>
-      )}
-      {on && <InputMeter t={t} session={link.session} />}
+        <div className="feed-box" ref={feedBox}>
+          {items.length === 0 ? (
+            <div className="placeholder">
+              <p className="intro">{t.intro}</p>
+              <p className="empty">{t.noMessages}</p>
+            </div>
+          ) : (
+            <ol id="feed" className="feed" aria-live="polite">
+              {items.map((item) =>
+                item.kind === 'file' ? (
+                  <FileRow
+                    key={item.key}
+                    t={t}
+                    item={item}
+                    onAccept={(offered) => void acceptFile(offered)}
+                    onCancel={(live) => void cancelFile(live)}
+                    onResend={(stopped) => void (on && stopped.bytes && offerFile(stopped.name, stopped.bytes, stopped.key))}
+                  />
+                ) : (
+                  <FeedItem
+                    key={item.key}
+                    t={t}
+                    item={item}
+                    onResend={(failed) => void (on && transmit(failed.text, failed.key))}
+                    onCancel={(sending) => void cancel(sending)}
+                  />
+                ),
+              )}
+            </ol>
+          )}
+        </div>
 
-      <div className="feed-head">
-        <h2>{t.messages}</h2>
-        {logged && (
-          <button
-            id="save-log"
-            type="button"
-            className="secondary"
-            title={t.saveLogHint}
-            onClick={() => {
-              const at = now();
-              saveFile(logFileName(at), encoder.encode(log.text(at)));
-            }}
-          >
-            {t.saveLog}
-          </button>
-        )}
-        {items.length > 0 && (
-          <button id="clear" type="button" className="secondary" onClick={() => setItems([])}>
-            {t.clear}
-          </button>
-        )}
-      </div>
-      <div className="feed-box" ref={feedBox}>
-        {items.length === 0 ? (
-          <p className="empty">{t.noMessages}</p>
-        ) : (
-          <ol id="feed" className="feed" aria-live="polite">
-            {items.map((item) =>
-              item.kind === 'file' ? (
-                <FileRow
-                  key={item.key}
-                  t={t}
-                  item={item}
-                  onAccept={(offered) => void acceptFile(offered)}
-                  onCancel={(live) => void cancelFile(live)}
-                  onResend={(stopped) => void (on && stopped.bytes && offerFile(stopped.name, stopped.bytes, stopped.key))}
-                />
-              ) : (
-                <FeedItem
-                  key={item.key}
-                  t={t}
-                  item={item}
-                  onResend={(failed) => void (on && transmit(failed.text, failed.key))}
-                  onCancel={(sending) => void cancel(sending)}
-                />
-              ),
+        {on && (
+          <form className="composer" onSubmit={(event) => void send(event)}>
+            <input
+              id="draft"
+              type="text"
+              autoComplete="off"
+              aria-label={t.messageLabel}
+              placeholder={t.messageLabel}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+            <label className="attach" title={t.attach}>
+              <input id="file" type="file" aria-label={t.attach} onChange={(event) => void chooseFile(event)} />
+              <span aria-hidden="true">📎</span>
+            </label>
+            <button id="send" type="submit" disabled={text === '' || over > 0}>
+              {t.send}
+            </button>
+            {over > 0 && (
+              <p id="too-long" className="warning">
+                {t.tooLong(over)}
+              </p>
             )}
-          </ol>
+            {sendFailed && (
+              <p id="send-failed" className="warning" role="alert">
+                {sendFailed === 'file' ? t.fileNotSent : t.sendFailed}
+              </p>
+            )}
+          </form>
         )}
       </div>
-
-      {on && (
-        <form className="composer" onSubmit={(event) => void send(event)}>
-          <input
-            id="draft"
-            type="text"
-            autoComplete="off"
-            aria-label={t.messageLabel}
-            placeholder={t.messageLabel}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-          />
-          <label className="attach" title={t.attach}>
-            <input id="file" type="file" aria-label={t.attach} onChange={(event) => void chooseFile(event)} />
-            <span aria-hidden="true">📎</span>
-          </label>
-          <button id="send" type="submit" disabled={text === '' || over > 0}>
-            {t.send}
-          </button>
-          {over > 0 && (
-            <p id="too-long" className="warning">
-              {t.tooLong(over)}
-            </p>
-          )}
-          {sendFailed && (
-            <p id="send-failed" className="warning" role="alert">
-              {sendFailed === 'file' ? t.fileNotSent : t.sendFailed}
-            </p>
-          )}
-        </form>
-      )}
     </section>
   );
 }

@@ -61,7 +61,7 @@ export function App({ storage, languages, core, startAudio, fileUrl, saveFile, n
   return (
     <>
       <header>
-        <span className="brand">{t.title}</span>
+        <h1>{t.title}</h1>
         <select
           id="locale"
           aria-label={t.languageLabel}
@@ -72,15 +72,13 @@ export function App({ storage, languages, core, startAudio, fileUrl, saveFile, n
           }}
         >
           {LOCALES.map((l) => (
-            <option key={l} value={l} lang={l}>
-              {LOCALE_NAMES[l]}
+            <option key={l} value={l} lang={l} title={LOCALE_NAMES[l]}>
+              {l.toUpperCase()}
             </option>
           ))}
         </select>
       </header>
       <main>
-        <h1>{t.title}</h1>
-        <p className="intro">{t.intro}</p>
         <ModemPanel
           t={t}
           core={core}
@@ -99,8 +97,8 @@ export function App({ storage, languages, core, startAudio, fileUrl, saveFile, n
       <footer>
         <output id="core" data-status={coreState.status} aria-live="polite">
           {coreText(t, coreState)}
-        </output>
-        <a href="https://github.com/dmitryweiner/voice-modem">{t.source}</a> · GPL-3.0-or-later
+        </output>{' '}
+        · <a href="https://github.com/dmitryweiner/voice-modem">{t.source}</a> · <span>GPL-3.0-or-later</span>
       </footer>
     </>
   );

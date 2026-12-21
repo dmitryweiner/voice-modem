@@ -11,10 +11,12 @@ export const en = {
   coreLoading: 'Loading the modem core…',
   coreFailed: 'The modem core did not load.',
 
+  settings: 'Settings',
   nameLabel: 'Your name or callsign',
+  nameHint: 'Other stations see it when you say hello.',
   pttLabel: 'Push-to-talk',
   speedLabel: 'Speed',
-  speedAuto: 'Speed: by the channel',
+  speedAuto: 'By the channel',
   pttHint: 'A radio with a push-to-talk button that I press myself',
   oneWayLabel: 'One-way',
   passwordLabel: 'Password',

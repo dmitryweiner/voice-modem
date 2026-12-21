@@ -10,10 +10,12 @@ export const ru: Messages = {
   coreLoading: 'Ядро модема загружается…',
   coreFailed: 'Ядро модема не загрузилось.',
 
+  settings: 'Настройки',
   nameLabel: 'Ваше имя или позывной',
+  nameHint: 'Его увидят другие станции, когда вы поздороваетесь.',
   pttLabel: 'Тангента',
   speedLabel: 'Скорость',
-  speedAuto: 'Скорость: по каналу',
+  speedAuto: 'По каналу',
   pttHint: 'Рация с тангентой, которую я нажимаю сам',
   oneWayLabel: 'В одну сторону',
   passwordLabel: 'Пароль',
