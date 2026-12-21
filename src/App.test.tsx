@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import type { AudioSession, StartAudio } from './audio/engine';
@@ -16,6 +16,12 @@ function $<T extends Element>(selector: string, type: abstract new () => T): T {
 }
 const text = (selector: string) => $(selector, HTMLElement).textContent;
 const exists = (selector: string) => document.querySelector(selector) !== null;
+/** What the element is described by, as a screen reader tells it after its name. */
+const description = (selector: string) =>
+  ($(selector, HTMLElement).getAttribute('aria-describedby') ?? '')
+    .split(' ')
+    .map((id) => document.getElementById(id)?.textContent)
+    .join(' ');
 
 class MemoryStorage implements KeyValueStorage {
   data = new Map<string, string>();
@@ -153,16 +159,25 @@ async function send(message: string) {
 
 const selectLocale = (locale: string) => fireEvent.change($('#locale', HTMLSelectElement), { target: { value: locale } });
 
+/** Unfolds the settings of the station, or folds them. */
+const toggleSettings = () => fireEvent.click($('#settings', HTMLButtonElement));
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
 
 describe('language', () => {
-  it('lists every locale in the switcher by its own name', async () => {
+  it('names every locale in the switcher by its code, and by its own name in a hint', async () => {
     await start();
-    const options = [...$('#locale', HTMLSelectElement).options].map((o) => [o.value, o.textContent]);
-    expect(options).toEqual(LOCALES.map((l) => [l, LOCALE_NAMES[l]]));
+    const options = [...$('#locale', HTMLSelectElement).options].map((o) => [o.value, o.textContent, o.title]);
+    expect(options).toEqual(LOCALES.map((l) => [l, l.toUpperCase(), LOCALE_NAMES[l]]));
+  });
+
+  it('names the app once, in the header', async () => {
+    await start();
+    expect(document.querySelectorAll('h1')).toHaveLength(1);
+    expect(text('header h1')).toBe('Voice Modem');
   });
 
   it('follows the browser when nothing is saved', async () => {
@@ -341,6 +356,17 @@ describe('messages', () => {
     expect(text('#feed .received .text')).toBe('Привет!');
     expect(text('#feed .received small')).toBe('Received · signal +12 dB to noise');
     expect(exists('.empty')).toBe(false);
+  });
+
+  it('tells how to begin where the messages will be, until there are some', async () => {
+    await start();
+    expect(text('.feed-box .intro')).toBe(
+      'Text as sound. Open this page on two devices next to each other, turn on the microphone on both and send a text from one of them.',
+    );
+    await press(() => $('#mic', HTMLButtonElement).click());
+    expect(exists('.feed-box .intro')).toBe(true);
+    await send('hi');
+    expect(exists('.intro')).toBe(false);
   });
 
   it('keeps a log of the link to save: what the core heard and sent, what became of texts, never their words', async () => {
@@ -714,6 +740,7 @@ describe('files', () => {
 /** The app with the microphone turned on as a one-way station. */
 async function oneWay() {
   const started = await start();
+  toggleSettings();
   fireEvent.click($('#one-way', HTMLInputElement));
   await press(() => $('#mic', HTMLButtonElement).click());
   return started;
@@ -723,8 +750,9 @@ describe('password', () => {
   it('goes to the modem and is never stored', async () => {
     const storage = new MemoryStorage();
     const { core } = await start({ storage });
+    toggleSettings();
     const field = $('#password', HTMLInputElement);
-    expect([field.type, field.getAttribute('aria-label')]).toEqual(['password', 'Password']);
+    expect(field.type).toBe('password');
     expect(exists('#password-warning')).toBe(false);
     fireEvent.change(field, { target: { value: 'correct horse' } });
     expect(text('#password-warning')).toBe('Encryption is forbidden on amateur radio bands.');
@@ -733,10 +761,12 @@ describe('password', () => {
     expect(text('#sealing')).toBe('Sealed with the password');
     // the name is kept, the password is not
     fireEvent.click($('#mic', HTMLButtonElement));
+    toggleSettings();
     fireEvent.change($('#name', HTMLInputElement), { target: { value: 'Alice' } });
     expect([...storage.data.values()].join()).not.toContain('correct horse');
     cleanup();
     await start({ storage });
+    toggleSettings();
     expect($('#password', HTMLInputElement).value).toBe('');
   });
 
@@ -753,11 +783,11 @@ describe('password', () => {
 describe('one way', () => {
   it('is remembered and given to the modem', async () => {
     const { storage, core } = await oneWay();
-    expect($('#one-way', HTMLInputElement).closest('label')?.textContent).toBe('One-way');
     expect(loadSettings(storage).oneWay).toBe(true);
     expect(core.calls.started[0]?.[2]).toEqual({ name: '', manualPtt: false, oneWay: true, password: '', mode: null });
     cleanup();
     await start({ storage });
+    toggleSettings();
     expect($('#one-way', HTMLInputElement).checked).toBe(true);
   });
 
@@ -814,8 +844,75 @@ describe('one way', () => {
 });
 
 describe('station', () => {
+  it('keeps the settings folded until asked', async () => {
+    await start();
+    const button = $('#settings', HTMLButtonElement);
+    expect(button.textContent).toBe('Settings');
+    expect([button.getAttribute('aria-expanded'), button.getAttribute('aria-controls')]).toEqual(['false', 'station']);
+    expect(exists('#station')).toBe(false);
+    toggleSettings();
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(exists('#station #name')).toBe(true);
+    toggleSettings();
+    expect(exists('#station')).toBe(false);
+  });
+
+  it('labels every setting and explains those that are not plain', async () => {
+    await start();
+    toggleSettings();
+    expect(screen.getByLabelText('Your name or callsign')).toBe($('#name', HTMLInputElement));
+    expect(screen.getByLabelText('Speed')).toBe($('#mode', HTMLSelectElement));
+    expect(screen.getByLabelText('Push-to-talk')).toBe($('#ptt-mode', HTMLInputElement));
+    expect(screen.getByLabelText('One-way')).toBe($('#one-way', HTMLInputElement));
+    expect(screen.getByLabelText('Password')).toBe($('#password', HTMLInputElement));
+    // in words on the page: a phone has nothing to hover over
+    expect(description('#name')).toBe('Other stations see it when you say hello.');
+    expect(description('#ptt-mode')).toBe('A radio with a push-to-talk button that I press myself');
+    expect(description('#one-way')).toMatch(/^Nothing comes back: texts go once/);
+    expect(description('#password')).toMatch(/^Texts and files go sealed: /);
+  });
+
+  it('sums up what differs from the defaults while folded', async () => {
+    await start();
+    expect(exists('#station-summary')).toBe(false);
+    toggleSettings();
+    typeName('UB1XYZ');
+    fireEvent.change($('#mode', HTMLSelectElement), { target: { value: '2' } });
+    fireEvent.click($('#ptt-mode', HTMLInputElement));
+    fireEvent.change($('#password', HTMLInputElement), { target: { value: 'pw' } });
+    // unfolded, the settings speak for themselves
+    expect(exists('#station-summary')).toBe(false);
+    toggleSettings();
+    expect(text('#station-summary')).toBe('UB1XYZ · 250 bit/s · Push-to-talk · Sealed with the password');
+  });
+
+  it('gives way while the modem runs, which says what is set', async () => {
+    await start();
+    toggleSettings();
+    fireEvent.click($('#one-way', HTMLInputElement));
+    fireEvent.change($('#password', HTMLInputElement), { target: { value: 'pw' } });
+    await press(() => $('#mic', HTMLButtonElement).click());
+    expect(exists('#settings') || exists('#station') || exists('#station-summary')).toBe(false);
+    expect(text('.state-box small')).toBe('62.5 bit/s · One-way · Sealed with the password');
+    await press(() => $('#mic', HTMLButtonElement).click());
+    // back, folded: the settings were done with
+    expect($('#settings', HTMLButtonElement).getAttribute('aria-expanded')).toBe('false');
+    expect(text('#station-summary')).toBe('One-way · Sealed with the password');
+  });
+
+  it('cannot be changed while the microphone starts', async () => {
+    const audio = fakeAudio();
+    audio.startAudio.mockReturnValue(new Promise(() => {}));
+    await start({ audio });
+    toggleSettings();
+    await press(() => $('#mic', HTMLButtonElement).click());
+    expect($('#station', HTMLFieldSetElement).disabled).toBe(true);
+    expect($('#settings', HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('remembers the name and the kind of radio, and gives them to the modem', async () => {
     const { storage, core } = await start();
+    toggleSettings();
     typeName('UB1XYZ');
     expect($('#ptt-mode', HTMLInputElement).closest('label')?.textContent).toBe('Push-to-talk');
     fireEvent.click($('#ptt-mode', HTMLInputElement));
@@ -827,6 +924,7 @@ describe('station', () => {
 
     cleanup();
     await start({ storage });
+    toggleSettings();
     expect($('#name', HTMLInputElement).value).toBe('UB1XYZ');
     expect($('#ptt-mode', HTMLInputElement).checked).toBe(true);
     expect($('#mode', HTMLSelectElement).value).toBe('2');
@@ -835,9 +933,10 @@ describe('station', () => {
   });
 
   it('shows the speed the modem has settled on', async () => {
-    const { core } = await listening();
+    const { core } = await start();
+    toggleSettings();
     expect([...$('#mode', HTMLSelectElement).options].map((o) => o.textContent)).toEqual([
-      'Speed: by the channel',
+      'By the channel',
       '62.5 bit/s',
       '125 bit/s',
       '250 bit/s',
@@ -846,19 +945,13 @@ describe('station', () => {
       '2800 bit/s',
       '4200 bit/s',
     ]);
+    await press(() => $('#mic', HTMLButtonElement).click());
     expect(text('#speed')).toBe('62.5 bit/s');
     core.emit({ kind: 'txMode', mode: 2, bitRate: 250 });
     expect(text('#speed')).toBe('250 bit/s');
     selectLocale('ru');
     core.emit({ kind: 'txMode', mode: 0, bitRate: 62.5 });
     expect(text('#speed')).toBe('62,5 бит/с');
-  });
-
-  it('cannot be changed while the modem runs', async () => {
-    await listening();
-    expect($('.station', HTMLFieldSetElement).disabled).toBe(true);
-    await press(() => $('#mic', HTMLButtonElement).click());
-    expect($('.station', HTMLFieldSetElement).disabled).toBe(false);
   });
 
   it('says hello and shows who is on the channel', async () => {
@@ -875,6 +968,7 @@ describe('station', () => {
 /** The app as a push-to-talk radio, microphone on. */
 async function radio() {
   const started = await start();
+  toggleSettings();
   fireEvent.click($('#ptt-mode', HTMLInputElement));
   await press(() => $('#mic', HTMLButtonElement).click());
   return started;

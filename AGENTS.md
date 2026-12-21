@@ -112,7 +112,7 @@ push and PR; a push to `main` publishes `dist/` to GitHub Pages.
 | `npm run wasm`, nothing changed  | 0.3 s                                              |
 | `npm run wasm`, clean            | ~40 s (first run also installs `wasm-bindgen-cli`) |
 | `npm run check`, warm            | ~11 s                                              |
-| `npm run smoke -- --preview`     | ~36 s                                              |
+| `npm run smoke -- --preview`     | ~70 s (the fit on three screens takes half)        |
 | `cargo test --workspace`, warm   | ~6 s (the link and file tests take most of it)     |
 | the sweep example                | ~50 s                                              |
 | the modes example                | ~3 min                                             |
@@ -189,13 +189,17 @@ the worker with WASM, audio) → a step in `scripts/smoke.mjs`.
   `ModemEvent`, `version`, `maxTextBytes`, `maxNameBytes`.
 - `src/main.tsx` — entry: renders the app with browser storage, languages and
   the worker client; registers the service worker in production.
-- `src/App.tsx` — the shell: language, core status, the password (in
-  memory only). `src/ModemPanel.tsx` — the modem on the page: station
-  settings (name, push-to-talk, one way, password, speed), microphone
-  switch, state and speed, input meter, the scrolling box of messages and
-  files with their statuses (sealed or not, broadcast as the share sent),
-  cancel, resend and clear, the text and the file to send, the offer of a
-  file to accept or decline, the log of the link to save.
+- `src/App.tsx` — the shell: the header (the name of the app, the language
+  by its code), core status, the password (in memory only).
+  `src/ModemPanel.tsx` — the modem on the page: station settings (name,
+  speed, push-to-talk, one way, password; folded behind a button with a
+  line of what differs from the defaults, gone while the modem runs; each
+  with a label and, where it is not plain, a hint in words), microphone
+  switch, state, speed and what is set, input meter, the scrolling box of
+  messages and files with their statuses (sealed or not, broadcast as the
+  share sent) and how to begin while it is empty, cancel, resend and
+  clear, the text and the file to send, the offer of a file to accept or
+  decline, the log of the link to save.
 - `src/fieldLog.ts` — the log of the link for tests on real channels: the
   core's lines of every frame and what became of texts and files, with the
   time of day; lengths and sizes, never words or names.
@@ -219,8 +223,11 @@ the worker with WASM, audio) → a step in `scripts/smoke.mjs`.
   `src/pwa.ts` — its registration, an update check on every return to the
   page and a reload when a new version takes control (`_conventions/pwa.md`).
 - `src/style.css` — mobile first, logical properties, light and dark. The app
-  fills the screen and the messages scroll in their box; a phone hides what
-  a desktop shows (heading, introduction, settings while the modem runs).
+  fills the screen and the messages scroll in their box; from 960 px the
+  controls take a column and the messages the whole height of the other;
+  what does not fit even so (the settings unfolded on a small screen)
+  scrolls between the header and the footer. The smoke checks the fit on a
+  phone, a tablet and a desktop.
 - `probe.html`, `src/probe/` — the channel probe, dev server only (not in
   the build): `main.ts` (the page: records through `engine.ts`, plays the
   signal as the modem plays a transmission, measures the receiver through

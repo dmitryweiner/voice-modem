@@ -1,7 +1,7 @@
 // Browser smoke of the real app: language detection and memory, the modem
 // core loaded through the worker, a message and a broadcast file received
-// from the microphone, a text transmitted, a file offered, no horizontal
-// scroll on a phone, no console errors. With
+// from the microphone, a text transmitted, a file offered, the layout fitting
+// a phone, a tablet and a desktop, no console errors. With
 // --preview it runs against a fresh production build and also checks that
 // the service worker makes the app (WASM core included) work offline and
 // that a new deploy reaches a page that is already open (phones suspend
@@ -14,7 +14,7 @@
 //
 //   npm run smoke               # dev server
 //   npm run smoke -- --preview  # production build + offline check
-//   npm run smoke -- --shots    # also saves shots/<viewport>-<locale>.png
+//   npm run smoke -- --shots    # also saves shots/<viewport>-<locale>[-settings|-dark].png
 //
 // Prints one line per step; exits 1 on the first failed step or on any
 // console error. New checks are new steps here, not new scripts.
@@ -231,15 +231,31 @@ try {
 
   for (const [name, viewport] of Object.entries(VIEWPORTS)) {
     for (const locale of ['en-US', 'ru-RU']) {
-      await step(`no horizontal scroll on ${name} (${viewport.width}px, ${locale})`, async () => {
+      await step(`fits a ${name} (${viewport.width}×${viewport.height}, ${locale}): no scroll, nothing overlaps`, async () => {
         const { page, context } = await app.open({ viewport, locale });
         await coreReady(page);
+        const width = () => page.evaluate(() => document.documentElement.scrollWidth);
+        await page.click('#settings');
+        check((await width()) <= viewport.width, `with the settings unfolded the page is ${await width()}px wide`);
+        if (shots) await page.screenshot({ path: `shots/${name}-${locale}-settings.png` });
         // with the microphone on and something received: every button of the head of the messages
         await page.click('#mic');
         await page.locator('#feed .received').first().waitFor({ timeout: 30_000 });
-        const width = await page.evaluate(() => document.documentElement.scrollWidth);
-        check(width <= viewport.width, `page is ${width}px wide`);
-        if (shots) await page.screenshot({ path: `shots/${name}-${locale}.png`, fullPage: true });
+        check((await width()) <= viewport.width, `page is ${await width()}px wide`);
+        const height = await page.evaluate(() => document.documentElement.scrollHeight);
+        check(height <= viewport.height, `the page is ${height}px tall`);
+        const composer = await page.locator('.composer').boundingBox();
+        const footer = await page.locator('footer').boundingBox();
+        check(composer.y + composer.height <= footer.y, 'the footer overlaps the composer');
+        // a desktop gives the messages the whole height beside the controls
+        const box = await page.locator('.feed-box').boundingBox();
+        const least = name === 'desktop' ? viewport.height * 0.6 : 150;
+        check(box.height >= least, `the message box is ${box.height}px tall`);
+        if (shots) {
+          await page.screenshot({ path: `shots/${name}-${locale}.png` });
+          await page.emulateMedia({ colorScheme: 'dark' });
+          await page.screenshot({ path: `shots/${name}-${locale}-dark.png` });
+        }
         await context.close();
       });
     }
