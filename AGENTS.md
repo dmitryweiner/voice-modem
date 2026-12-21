@@ -23,10 +23,11 @@ The shared conventions behind this setup are in `~/projects/CLAUDE.md` and
   several blocks per frame under one acknowledgement; packed texts and
   deflated files; broadcast in a fountain code for one-way stations;
   sealing by a shared password) are done. After the first field test of
-  files came the channel probe, the screen held on and the log of the
-  link; next is **F2 in a real room** (advised where it does not always
-  hold; leads and smaller items in PLAN.md, "After stage 5"), then stage 6
-  (presets).
+  files came the channel probe, the screen held on, the log of the link
+  and F2 in a real room (each carrier weighed by its own noise, F2 advised
+  from 12 dB). What else that test left and where each item stands:
+  PLAN.md, "After stage 5". Next: a field test of this build with the logs
+  of both devices, then stage 6 (presets).
 
 ## Commands
 
@@ -65,8 +66,9 @@ login shell may put an older one first). Rust — stable with the
   speed of the receiver. Source of `docs/measurements.md`.
 - `cargo run --release -p modem-sim --example modes` — the modes compared:
   the white noise and the room echo each withstands, what the receiver
-  reports there; for the fast modes also clock offsets and decoding time.
-  Source of the mode table and of the thresholds of `advise` in `link.rs`.
+  reports there; for the fast modes also their longest frames, clock
+  offsets and decoding time. Source of the mode table and of the thresholds
+  of `advise` in `link.rs`.
 - `cargo run --release -p modem-sim --example pause` — what more silence
   between the header and the payload would give in a room.
 - `cargo run --release -p modem-sim --example files` — what a file costs in
@@ -80,6 +82,12 @@ login shell may put an older one first). Rust — stable with the
   the longest of each mode through what an audio path may add to a room: a
   clock offset, a level that drifts, buffers lost or repeated. Source of
   the long-frame table in `docs/measurements.md`.
+- `cargo run --release -p modem-sim --example recordings --
+recordings/probe-signal.wav recordings/<date>-*.wav` — the frames of
+  carriers in recordings of the channel probe through the receiver: the
+  blocks and code words lost, as recorded and with white noise added, and
+  how much louder than its data the training came. A real room to judge a
+  change of the receiver by, before and after.
 - `node scripts/codecs.mjs` — the modem through real speech codecs with
   ffmpeg (`--mode r3` or `f1` for another mode, `--keep` keeps the WAV files).
 - The channel probe, for a real channel between two devices: start
@@ -107,7 +115,8 @@ push and PR; a push to `main` publishes `dist/` to GitHub Pages.
 | `npm run smoke -- --preview`     | ~36 s                                              |
 | `cargo test --workspace`, warm   | ~6 s (the link and file tests take most of it)     |
 | the sweep example                | ~50 s                                              |
-| the modes example                | ~2 min                                             |
+| the modes example                | ~3 min                                             |
+| the recordings example           | ~5 s per recording of 4–5 min                      |
 | the pause example                | ~1.5 min                                           |
 | the long example                 | ~4 min                                             |
 | `node scripts/probe.mjs analyze` | ~3 s per recording of 4–5 min                      |
@@ -124,7 +133,8 @@ noise, the room and the audio path apart, and decodes frames of every mode
 over it. What worked for the range over the air: reproduce the numbers the
 user saw (the SNR shown under a message, where it stops) in `modem-sim`
 first — add the missing channel model if need be — then compare variants there
-(`examples/modes.rs`), and only then change the modem. A change is judged by
+(`examples/modes.rs`) and on the probe's recordings (`examples/recordings.rs`),
+and only then change the modem. A change is judged by
 the user's next test on real devices, which goes into `docs/measurements.md`.
 
 ## Test-driven development is mandatory
@@ -161,7 +171,8 @@ the worker with WASM, audio) → a step in `scripts/smoke.mjs`.
   texts packed in a fixed Huffman code; `tx.rs` / `rx.rs` — a frame to
   samples and a stream of samples to frames; `sync.rs` — the chirp preamble;
   `mfsk.rs` — tones: several at once, sets of tones in turn against room
-  echo; `ofdm.rs` — carriers: training, pilots, the phase loops, soft bits;
+  echo; `ofdm.rs` — carriers: training, pilots, the phase loops, soft bits
+  weighed by the noise of each carrier;
   `ldpc.rs` — the code of the fast modes; `frame.rs` — the modes R1–R4 and
   F1–F3, the blocks of a payload, frame kinds and the header;
   `resample.rs` — device rate ⇄ 16 kHz; `coding.rs` — interleaver, scrambler;
@@ -169,8 +180,9 @@ the worker with WASM, audio) → a step in `scripts/smoke.mjs`.
 - `crates/modem-sim` — channel models (noise, band-pass, echo, room
   reverberation, frequency and clock offset, clipping); `tests/link.rs` — the
   modem through them; `examples/sweep.rs`, `examples/modes.rs`,
-  `examples/pause.rs`, `examples/files.rs`, `examples/packing.rs` — the
-  measurements (see Scripts).
+  `examples/pause.rs`, `examples/files.rs`, `examples/packing.rs`,
+  `examples/long.rs`, `examples/recordings.rs` — the measurements (see
+  Scripts).
 - `crates/modem-cli` — the native tool: `lib.rs` (arguments, commands),
   `wav.rs`.
 - `crates/modem-wasm` — the wasm-bindgen wrapper, a thin adapter: `Modem`,

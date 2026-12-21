@@ -213,6 +213,32 @@ fn fast_modes_near_the_speaker_in_a_room() {
 }
 
 #[test]
+fn the_longest_fast_frames_where_reverberation_is_the_noise() {
+    // The reverberation longer than the prefix has a level of its own on
+    // every carrier. With each carrier weighed by its own noise, many of the
+    // longest frames get through a room 3 dB below where they all do
+    // (`examples/modes.rs`): here 9 of 20 in F1, 18 of 20 in F2. With every
+    // carrier weighed alike, none and 8.
+    for (mode, direct, least) in [(Mode::F1, 0.0, 5), (Mode::F2, 6.0, 12)] {
+        let payload = payload(frame_bytes(mode));
+        let (frame, level) = frame_in(mode, &payload);
+        let whole = (0..20)
+            .filter(|&seed| {
+                let heard = padded()
+                    .then(Reverb::new(0.3, direct, 100 + seed))
+                    .then(Awgn::with_snr(level, 30.0, seed))
+                    .process(&frame);
+                matches!(
+                    &receive(&heard)[..],
+                    [RxEvent::Frame { frame, missing: 0, .. }] if frame.payload == payload
+                )
+            })
+            .count();
+        assert!(whole >= least, "{mode:?}: {whole} of 20");
+    }
+}
+
+#[test]
 fn many_tones_at_once_across_a_room() {
     // Without the pause after the header its last tones, at full level,
     // ring into the first symbols of the payload: R4 stopped at 9 dB.
